@@ -321,6 +321,7 @@ public final class WorldConfiguration extends ConfigurationPart {
         public Redstone redstone = new Redstone();
         public final class Redstone extends ConfigurationPart {
             public boolean redstoneCache = true;
+            @Comment("If fluids should break redstone components. When disabled this also protects carpets from fluids.")
             public boolean fluidsBreakRedstone = true;
         }
 
@@ -353,6 +354,7 @@ public final class WorldConfiguration extends ConfigurationPart {
             public boolean oldEnchantedGoldenApple = false;
             @Comment("Disables damage indicator particles and combat sound effects")
             public boolean oldSoundsAndParticleEffects = false;
+            @Comment("Whether health should regenerate quickly when fully saturated.")
             public boolean fastHealthRegen = true;
 
             @Comment(
@@ -373,8 +375,7 @@ public final class WorldConfiguration extends ConfigurationPart {
                 item-attack-damage-override:
                   stone: 1000
                   diamond_sword: 7
-                  netherite_sword: 10
-                """
+                  netherite_sword: 10"""
             )
             public Map<Item, Double> itemAttackDamageOverride = new HashMap<>();
 
