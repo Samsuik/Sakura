@@ -37,6 +37,19 @@
  
              do {
                  final int blockX = Mth.floor(currX);
+@@ -534,7 +_,11 @@
+                             }
+                             // CraftBukkit end
+                             if (entity.getControllingPassengerOrSelf() instanceof ServerPlayer serverPlayer) {
+-                                serverPlayer.connection.send(new ClientboundAddEntityMotionPacket(entity.getId(), knockback));
++                                // Sakura start - don't send motion updates for obstructed explosions
++                                if (knockback.lengthSqr() > 0.0D) {
++                                    serverPlayer.connection.send(new ClientboundAddEntityMotionPacket(entity.getId(), knockback));
++                                }
++                                // Sakura end - don't send motion updates for obstructed explosions
+                                 if (entity.canSimulateMovement()) {
+                                     entity.pushFromExplosion(knockback);
+                                 }
 @@ -611,7 +_,20 @@
              this.level.getBlockState(pos).onExplosionHit(this.level, pos, this, (stackx, position) -> addOrAppendStack(stacks, stackx, position));
          }
