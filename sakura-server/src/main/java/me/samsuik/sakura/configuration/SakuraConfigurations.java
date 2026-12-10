@@ -19,20 +19,20 @@ import me.samsuik.sakura.mechanics.MinecraftMechanicsTarget;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import org.checkerframework.checker.nullness.qual.Nullable;
+import org.geysermc.configurate.yaml.YamlConfigurationLoader;
 import org.jspecify.annotations.NullMarked;
 import org.spongepowered.configurate.ConfigurateException;
 import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.ConfigurationOptions;
 import org.spongepowered.configurate.objectmapping.FieldDiscoverer;
 import org.spongepowered.configurate.objectmapping.ObjectMapper;
-import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -97,8 +97,8 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
     }
 
     @Override
-    protected YamlConfigurationLoader.Builder createGlobalLoaderBuilder(final RegistryAccess registryAccess) {
-        return super.createGlobalLoaderBuilder(registryAccess)
+    protected YamlConfigurationLoader.Builder createGlobalLoaderBuilder(final ContextMap contextMap) {
+        return super.createGlobalLoaderBuilder(contextMap)
             .defaultOptions(SakuraConfigurations::defaultGlobalOptions);
     }
 
@@ -107,8 +107,8 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
     }
 
     @Override
-    public GlobalConfiguration initializeGlobalConfiguration(final RegistryAccess registryAccess) throws ConfigurateException {
-        GlobalConfiguration configuration = super.initializeGlobalConfiguration(registryAccess);
+    public GlobalConfiguration initializeGlobalConfiguration(final DedicatedServer server) throws ConfigurateException {
+        GlobalConfiguration configuration = super.initializeGlobalConfiguration(server);
         GlobalConfiguration.set(configuration);
         return configuration;
     }
@@ -124,7 +124,7 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
         final Map<Class<?>, Object> overrides = Map.of(
             WorldConfiguration.class, createWorldConfigInstance(contextMap)
         );
-        return InnerClassFieldDiscoverer.create(overrides, defaultFieldProcessors());
+        return InnerClassFieldDiscoverer.create(overrides, defaultFieldProcessors(), (_, _) -> true);
     }
 
     private static WorldConfiguration createWorldConfigInstance(final ContextMap contextMap) {
@@ -157,7 +157,7 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
     }
 
     @Override
-    protected void applyGlobalConfigTransformations(final ConfigurationNode node) throws ConfigurateException {
+    protected void applyGlobalConfigTransformations(final ContextMap contextMap, final ConfigurationNode node) throws ConfigurateException {
         ConfigurationTransformations.globalTransformations(node);
     }
 
@@ -186,9 +186,9 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
         return WorldConfiguration.CURRENT_VERSION;
     }
 
-    public void reloadConfigs(final MinecraftServer server) {
+    public void reloadConfigs(final DedicatedServer server) {
         try {
-            this.initializeGlobalConfiguration(server.registryAccess(), reloader(this.globalConfigClass, GlobalConfiguration.get()));
+            this.initializeGlobalConfiguration(this.createGlobalContextMap(server).build(), reloader(this.globalConfigClass, GlobalConfiguration.get()));
             this.initializeWorldDefaultsConfiguration(server.registryAccess());
             for (final ServerLevel level : server.getAllLevels()) {
                 this.createWorldConfig(createWorldContextMap(level, server), reloader(this.worldConfigClass, level.sakuraConfig()));
@@ -198,7 +198,7 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
         }
     }
 
-    private static ContextMap createWorldContextMap(final ServerLevel level, final MinecraftServer server) {
+    private static ContextMap createWorldContextMap(final ServerLevel level, final DedicatedServer server) {
         return createWorldContextMap(server.storageSource.getDimensionPath(level.dimension()), level.dimension().identifier(), level.registryAccess());
     }
 

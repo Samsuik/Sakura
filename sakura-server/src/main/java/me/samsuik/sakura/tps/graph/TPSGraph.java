@@ -36,7 +36,7 @@ public abstract class TPSGraph {
 
     protected final int rowFromTPS(final double tps) {
         final int row = Mth.floor((tps / 3) * this.scale);
-        return Mth.clamp(row, 0, this.height - 1);
+        return Math.clamp(row, 0, this.height - 1);
     }
 
     protected final void addColourAndHoverInformation(final ComponentCanvas canvas) {

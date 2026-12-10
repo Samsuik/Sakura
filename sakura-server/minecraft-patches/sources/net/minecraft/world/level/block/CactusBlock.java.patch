@@ -1,13 +1,13 @@
 --- a/net/minecraft/world/level/block/CactusBlock.java
 +++ b/net/minecraft/world/level/block/CactusBlock.java
-@@ -45,6 +_,24 @@
+@@ -45,6 +_,29 @@
  
      @Override
      protected void randomTick(final BlockState state, final ServerLevel level, final BlockPos pos, final RandomSource random) {
 +        // Sakura start - use random chance for crop growth
 +        BlockState agedState = state;
 +        if (level.sakuraConfig().environment.crops.useRandomChanceToGrow) {
-+            final int modifier = level.spigotConfig.cactusModifier;
++            final int modifier = level.paperConfig().growthModifiers.cactus;
 +            if (random.nextFloat() >= modifier / (100.0f * 8)) {
 +                return;
 +            }
@@ -17,10 +17,15 @@
 +                : ATTEMPT_GROW_CACTUS_FLOWER_AGE;
 +            agedState = state.setValue(CactusBlock.AGE, nextAge);
 +        }
-+        this.ageAndGrow(agedState, level, pos, random);
++        this.sakura$randomTick(agedState, level, pos, random);
 +    }
 +
-+    private void ageAndGrow(final BlockState state, final ServerLevel level, final BlockPos pos, final RandomSource random) {
++    private void sakura$randomTick(
++        final BlockState state,
++        final ServerLevel level,
++        final BlockPos pos,
++        final RandomSource random
++    ) {
 +        // Sakura end - use random chance for crop growth
          BlockPos above = pos.above();
          if (level.isEmptyBlock(above)) {

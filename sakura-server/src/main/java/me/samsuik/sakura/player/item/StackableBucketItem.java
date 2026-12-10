@@ -33,7 +33,7 @@ public final class StackableBucketItem extends BucketItem {
 
     private int customBucketStackSize() {
         final int stackSize = DataComponentHelper.bucketMaxStackSize();
-        if (stackSize != -1 && this.content.isSame(Fluids.EMPTY)) {
+        if (stackSize != -1 && this.content == Fluids.EMPTY) {
             return Math.max(stackSize, 16);
         }
         return stackSize;

@@ -45,7 +45,7 @@
 +        final FluidState fluidStateAbove = stateAbove.getFluidState();
 +
 +        return !fluidStateAbove.isEmpty()
-+            && fluidStateAbove.getType().isSame(this)
++            && fluidStateAbove.is(this)
 +            && canPassThroughWall(Direction.UP, level, pos, state, abovePos, stateAbove);
 +    }
 +
@@ -74,20 +74,20 @@
 +
 +        // There's no point checking the surroundings if the liquid is unable to turn into a source.
 +        if (flowingDown && !this.canFormLiquidSource(level, pos, mutableBlockPos)) {
-+            return this.getFlowing(8, true);
++            return this.getFlowing(8);
 +        }
 +
 +        final Direction incoming = flowing != null ? flowing.getOpposite() : null;
 +        final int liquidLevel = this.getLiquidLevelFromSurroundings(level, pos, state, mutableBlockPos, incoming);
 +        if (liquidLevel == FORM_LIQUID_SOURCE) {
-+            return this.getSource(false);
++            return this.getSource();
 +        }
 +
 +        if (flowingDown) {
-+            return this.getFlowing(8, true);
++            return this.getFlowing(8);
 +        } else {
 +            final int newLiquidLevel = liquidLevel - this.getDropOff(level);
-+            return newLiquidLevel <= 0 ? Fluids.EMPTY.defaultFluidState() : this.getFlowing(newLiquidLevel, false);
++            return newLiquidLevel <= 0 ? Fluids.EMPTY.defaultFluidState() : this.getFlowing(newLiquidLevel);
 +        }
 +    }
 +
@@ -109,7 +109,7 @@
              if (blockState == null) continue; // Paper - Prevent chunk loading from fluid flowing
              FluidState fluidState = blockState.getFluidState();
 -            if (fluidState.is(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
-+            if (fluidState.getType().isSame(this) && (incoming == direction || canPassThroughWall(direction, level, pos, state, relativePos, blockState))) { // Sakura - optimise new liquid level
++            if (fluidState.is(this) && (incoming == direction || canPassThroughWall(direction, level, pos, state, relativePos, blockState))) { // Sakura - optimise new liquid level
                  if (fluidState.isSource()) {
                      neighbourSources++;
                  }
