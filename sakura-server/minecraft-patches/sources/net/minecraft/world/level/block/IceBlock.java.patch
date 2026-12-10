@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/IceBlock.java
 +++ b/net/minecraft/world/level/block/IceBlock.java
-@@ -43,7 +_,7 @@
+@@ -50,7 +_,7 @@
      public void afterDestroy(Level level, BlockPos pos, ItemStack destroyedWith) {
          // Paper end - Improve Block#breakNaturally API
          if (!EnchantmentHelper.hasTag(destroyedWith, EnchantmentTags.PREVENTS_ICE_MELTING)) {
@@ -9,10 +9,10 @@
                  level.removeBlock(pos, false);
                  return;
              }
-@@ -68,7 +_,7 @@
-         if (org.bukkit.craftbukkit.event.CraftEventFactory.callBlockFadeEvent(level, pos, waterEvaporates ? Blocks.AIR.defaultBlockState() : Blocks.WATER.defaultBlockState()).isCancelled()) {
+@@ -81,7 +_,7 @@
              return;
          }
+         level.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(state));
 -        if (waterEvaporates) {
 +        if (!level.sakuraConfig().environment.allowWaterInTheNether && waterEvaporates) { // Sakura - allow water in the nether
              // Paper end - call BlockFadeEvent

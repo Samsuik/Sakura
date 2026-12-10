@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
-@@ -65,9 +_,32 @@
+@@ -64,9 +_,32 @@
      public float explosionPower = 4.0F;
      public boolean isIncendiary = false; // CraftBukkit
  
@@ -33,11 +33,11 @@
      }
  
      public PrimedTnt(final Level level, final double x, final double y, final double z, final @Nullable LivingEntity owner) {
-@@ -105,13 +_,13 @@
+@@ -104,13 +_,13 @@
  
      @Override
      public void tick() {
--        if (this.level().spigotConfig.maxTntTicksPerTick > 0 && ++this.level().spigotConfig.currentPrimedTnt > this.level().spigotConfig.maxTntTicksPerTick) { return; } // Spigot
+-        if (this.level().paperConfig().fixes.maxTntPerTick > 0 && ++this.level().currentPrimedTnt > this.level().paperConfig().fixes.maxTntPerTick) { return; } // Paper - max TNT per tick
 +        // Sakura - remove max tnt per tick
          this.handlePortal();
          this.applyGravity();
@@ -49,7 +49,7 @@
              this.discard(EntityRemoveEvent.Cause.OUT_OF_WORLD);
              return;
          }
-@@ -139,8 +_,16 @@
+@@ -138,8 +_,16 @@
          }
  
          this.setRequiresPrecisePosition(this.horizontalCollision || this.verticalCollision);
@@ -62,7 +62,7 @@
 +    private void forcePositionUpdateInWater() {
 +        // Sakura end - configure force position updates
          // Paper start - Option to prevent TNT from moving in water
--        if (!this.isRemoved() && this.wasTouchingWater && this.level().paperConfig().fixes.preventTntFromMovingInWater) {
+-        if (!this.isRemoved() && this.isInWater() && this.level().paperConfig().fixes.preventTntFromMovingInWater) {
 +        if (!this.isRemoved() && this.wasTouchingWater && !this.isPushedByFluid()) { // Sakura - correctly check if this entity is pushed by water
              this.syncVelocity = true;
              this.needsSync = true;

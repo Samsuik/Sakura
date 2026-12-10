@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -554,6 +_,9 @@
+@@ -549,6 +_,9 @@
          }
      }
      // Paper end - optimise entity tracker
@@ -10,22 +10,22 @@
  
      public Entity(final EntityType<?> type, final Level level) {
          this.type = type;
-@@ -1292,8 +_,12 @@
-                     }
+@@ -1262,8 +_,12 @@
                  }
+             }
  
--                float blockSpeedFactor = this.getBlockSpeedFactor();
--                this.setDeltaMovement(this.getDeltaMovement().multiply(blockSpeedFactor, 1.0, blockSpeedFactor));
+-            float blockSpeedFactor = this.getBlockSpeedFactor();
+-            this.setDeltaMovement(this.getDeltaMovement().multiply(blockSpeedFactor, 1.0, blockSpeedFactor));
 +                // Sakura start - only apply block speed factor while moving
 +                if (movement.x != 0.0 || movement.z != 0.0) {
 +                    float blockSpeedFactor = this.getBlockSpeedFactor();
 +                    this.setDeltaMovement(this.getDeltaMovement().multiply(blockSpeedFactor, 1.0, blockSpeedFactor));
 +                }
 +                // Sakura end - only apply block speed factor while moving
-                 profiler.pop();
-             }
+             profiler.pop();
          }
-@@ -4516,7 +_,7 @@
+         // Paper start - detailed watchdog information
+@@ -4533,7 +_,7 @@
      }
  
      public boolean isPushedByFluid() {
@@ -33,4 +33,4 @@
 +        return this.pushedByFluid; // Sakura - entity pushed by fluid api
      }
  
-     public static double getViewScale() {
+     public boolean isPushedByExplosions() {

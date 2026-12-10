@@ -1,15 +1,16 @@
 --- a/net/minecraft/world/level/chunk/LevelChunkSection.java
 +++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
-@@ -323,6 +_,12 @@
-         final Holder<Biome> first = biomeResolver.getNoiseBiome(quartMinX, quartMinY, quartMinZ);
-         final PalettedContainer<Holder<Biome>> newBiomes = new PalettedContainer<>(first, this.biomes.strategy, null); // Paper - Anti-Xray
+@@ -313,6 +_,13 @@
+     // CraftBukkit end
  
+     public void fillBiome(final BiomeResolver biomeResolver, final int minX, final int minY, final int minZ) {
 +        // Sakura start - calculate biome noise once for each chunk section
++        // todo: upd/26.4: check if this is still necessary
 +        if (me.samsuik.sakura.configuration.GlobalConfiguration.get().environment.calculateBiomeNoiseOncePerChunkSection) {
 +            return;
 +        }
 +        // Sakura end - calculate biome noise once for each chunk section
 +
-         for (int x = 0; x < 4; ++x) {
-             for (int y = 0; y < 4; ++y) {
-                 // Skip (0, 0, 0): the initial value already fills it, so do not sample it again.
+         this.biomes = biomeResolver.fillSection(this.biomes, minX, minY, minZ);
+     }
+ 

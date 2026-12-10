@@ -24,6 +24,11 @@ if [ "$oldHash" = "$newHash" ]; then
     exit 0
 fi
 
+if [ "$newHash" = "null" ]; then
+    echo "Unknown branch"
+    exit 0
+fi
+
 echo "Updating paper: $oldHash -> $newHash"
 
 sed -i '' "s/$oldHash/$newHash/g" gradle.properties

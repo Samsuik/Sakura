@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
-@@ -189,6 +_,36 @@
+@@ -194,6 +_,36 @@
          return (org.bukkit.craftbukkit.entity.CraftHumanEntity) super.getBukkitEntity();
      }
      // CraftBukkit end
@@ -37,7 +37,7 @@
  
      public Player(final Level level, final GameProfile gameProfile) {
          super(EntityTypes.PLAYER, level);
-@@ -733,6 +_,10 @@
+@@ -743,6 +_,10 @@
      public boolean isInvulnerableTo(final ServerLevel level, final DamageSource source) {
          if (super.isInvulnerableTo(level, source)) {
              return true;
@@ -48,7 +48,7 @@
          } else if (source.is(DamageTypeTags.IS_DROWNING)) {
              return !level.getGameRules().get(GameRules.DROWNING_DAMAGE);
          } else if (source.is(DamageTypeTags.IS_FALL)) {
-@@ -774,6 +_,12 @@
+@@ -791,6 +_,12 @@
              }
          }
  
@@ -58,10 +58,10 @@
 +            damage = Math.min(damage, (float) maxDamage);
 +        }
 +        // Sakura end - configure the max damage a player can take
-         // return damage != 0.0F && super.hurtServer(level, source, damage);
          // CraftBukkit start - Don't filter out 0 damage
-         boolean damaged = super.hurtServer(level, source, damage);
-@@ -1066,19 +_,28 @@
+         final boolean damaged = super.hurtServer(level, source, damage);
+         if (damaged) {
+@@ -1087,19 +_,28 @@
  
          if (playerAttackEntityEvent.callEvent() && willAttack) { // Logic moved to willAttack local variable.
          // Paper end - PlayerAttackEntityEvent
@@ -93,7 +93,7 @@
                          this.playServerSideSound(SoundEvents.PLAYER_ATTACK_KNOCKBACK);
                          knockbackAttack = true;
                      } else {
-@@ -1103,10 +_,19 @@
+@@ -1124,10 +_,19 @@
                      Vec3 oldMovement = entity.getDeltaMovement();
                      boolean wasHurt = entity.hurtOrSimulate(damageSource, totalDamage);
                      if (wasHurt) {
@@ -116,7 +116,7 @@
                              this.doSweepAttack(entity, baseDamage, damageSource, attackStrengthScale);
                          }
  
-@@ -1157,7 +_,7 @@
+@@ -1178,7 +_,7 @@
              && !this.isMobilityRestricted()
              && !this.isPassenger()
              && entity instanceof LivingEntity
@@ -125,7 +125,7 @@
      }
  
      private boolean isSweepAttack(final boolean fullStrengthAttack, final boolean criticalAttack, final boolean knockbackAttack) {
-@@ -1198,7 +_,7 @@
+@@ -1219,7 +_,7 @@
          if (entity instanceof LivingEntity livingEntity) {
              float actualDamage = oldLivingEntityHealth - livingEntity.getHealth();
              this.awardStat(Stats.DAMAGE_DEALT, Math.round(actualDamage * 10.0F));
@@ -134,7 +134,7 @@
                  int count = (int)(actualDamage * 0.5);
                  ((ServerLevel)this.level())
                      .sendParticles(ParticleTypes.DAMAGE_INDICATOR, entity.getX(), entity.getY(0.5), entity.getZ(), count, 0.1, 0.0, 0.1, 0.2);
-@@ -1247,8 +_,35 @@
+@@ -1268,8 +_,35 @@
          final float damage,
          final boolean comesFromEffect
      ) {
@@ -171,7 +171,7 @@
                  livingTarget.knockback(
                      knockbackAmount, Mth.sin(this.getYRot() * Mth.DEG_TO_RAD), -Mth.cos(this.getYRot() * Mth.DEG_TO_RAD), damageSource, damage, comesFromEffect, this, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.ENTITY_ATTACK // Paper - knockback events
                  );
-@@ -1309,9 +_,17 @@
+@@ -1332,9 +_,17 @@
                      nearby.lastDamageCancelled = false;
                      if (nearby.hurtServer(serverLevel, damageSource.knownCause(org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK), enchantedDamage) && !nearby.lastDamageCancelled) {
                          // Paper end - Only apply knockback if the event is not canceled
@@ -190,7 +190,7 @@
                          EnchantmentHelper.doPostAttackEffects(serverLevel, nearby, damageSource);
                      }
                  }
-@@ -1340,6 +_,7 @@
+@@ -1363,6 +_,7 @@
          return 0.2F + attackStrengthScale * attackStrengthScale * 0.8F;
      }
  
@@ -198,9 +198,9 @@
      @Override
      public boolean stabAttack(
          final EquipmentSlot slot, final Entity target, float baseDamage, final boolean dealsDamage, final boolean dealsKnockback, final boolean dismounts
-@@ -1738,6 +_,11 @@
+@@ -1765,6 +_,11 @@
+     }
  
-     // Paper start - send while respecting visibility
      private static void sendSoundEffect(Player fromEntity, double x, double y, double z, SoundEvent soundEffect, SoundSource soundCategory, float volume, float pitch) {
 +        // Sakura start - old combat sounds and particles
 +        if (fromEntity.level().sakuraConfig().players.combat.oldSoundsAndParticleEffects) {

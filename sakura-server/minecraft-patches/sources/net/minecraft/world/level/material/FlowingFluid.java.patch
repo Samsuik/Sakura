@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/material/FlowingFluid.java
 +++ b/net/minecraft/world/level/material/FlowingFluid.java
-@@ -152,12 +_,12 @@
+@@ -151,12 +_,12 @@
      }
  
      protected void spread(final ServerLevel level, final BlockPos pos, final BlockState state, final FluidState fluidState) {
@@ -12,10 +12,10 @@
              if (this.canMaybePassThrough(level, pos, state, Direction.DOWN, belowPos, belowState, belowFluid)) {
 -                FluidState newBelowFluid = this.getNewLiquid(level, belowPos, belowState);
 +                FluidState newBelowFluid = this.getLiquidFromSurroundings(level, belowPos, belowState, Direction.DOWN); // Sakura - optimise new liquid level
-                 Fluid newBelowFluidType = newBelowFluid.getType();
-                 if (belowFluid.canBeReplacedWith(level, belowPos, newBelowFluidType, Direction.DOWN)
-                     && canHoldSpecificFluid(level, belowPos, belowState, newBelowFluidType)) {
-@@ -200,6 +_,11 @@
+                 if (belowFluid.canBeReplacedWith(level, belowPos, newBelowFluid, Direction.DOWN)
+                     && canHoldSpecificFluid(level, belowPos, belowState, newBelowFluid)) {
+                     // CraftBukkit start
+@@ -198,6 +_,11 @@
                  BlockPos neighborPos = pos.relative(spread);
                  final BlockState neighborState = level.getBlockStateIfLoaded(neighborPos); // Paper - Prevent chunk loading from fluid flowing
                  if (neighborState == null) continue; // Paper - Prevent chunk loading from fluid flowing
@@ -27,7 +27,7 @@
                  // CraftBukkit start
                  org.bukkit.block.Block source = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);
                  org.bukkit.event.block.BlockFromToEvent event = new org.bukkit.event.block.BlockFromToEvent(source, org.bukkit.craftbukkit.block.CraftBlock.notchToBlockFace(spread));
-@@ -214,17 +_,83 @@
+@@ -212,17 +_,83 @@
          }
      }
  
@@ -108,16 +108,16 @@
              BlockState blockState = level.getBlockStateIfLoaded(relativePos); // Paper - Prevent chunk loading from fluid flowing
              if (blockState == null) continue; // Paper - Prevent chunk loading from fluid flowing
              FluidState fluidState = blockState.getFluidState();
--            if (fluidState.getType().isSame(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
+-            if (fluidState.is(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
 +            if (fluidState.getType().isSame(this) && (incoming == direction || canPassThroughWall(direction, level, pos, state, relativePos, blockState))) { // Sakura - optimise new liquid level
                  if (fluidState.isSource()) {
                      neighbourSources++;
                  }
-@@ -237,19 +_,11 @@
+@@ -235,19 +_,11 @@
              BlockState belowState = level.getBlockState(mutablePos.setWithOffset(pos, Direction.DOWN));
              FluidState belowFluid = belowState.getFluidState();
              if (belowState.isSolid() || this.isSourceBlockOfThisType(belowFluid)) {
--                return this.getSource(false);
+-                return this.getSource();
 +                return FORM_LIQUID_SOURCE; // Sakura - optimise new liquid level
              }
          }
@@ -125,29 +125,29 @@
 -        BlockPos abovePos = mutablePos.setWithOffset(pos, Direction.UP);
 -        BlockState aboveState = level.getBlockState(abovePos);
 -        FluidState aboveFluid = aboveState.getFluidState();
--        if (!aboveFluid.isEmpty() && aboveFluid.getType().isSame(this) && canPassThroughWall(Direction.UP, level, pos, state, abovePos, aboveState)) {
--            return this.getFlowing(8, true);
+-        if (!aboveFluid.isEmpty() && aboveFluid.is(this) && canPassThroughWall(Direction.UP, level, pos, state, abovePos, aboveState)) {
+-            return this.getFlowing(8);
 -        }
 -
 -        int amount = highestNeighbor - this.getDropOff(level);
--        return amount <= 0 ? Fluids.EMPTY.defaultFluidState() : this.getFlowing(amount, false);
+-        return amount <= 0 ? Fluids.EMPTY.defaultFluidState() : this.getFlowing(amount);
 +        return highestNeighbor; // Sakura - optimise new liquid level
      }
  
      // Paper start - fluid method optimisations
-@@ -431,7 +_,7 @@
+@@ -427,7 +_,7 @@
              if (testState == null) continue; // Paper - Prevent chunk loading from fluid flowing
              FluidState testFluidState = testState.getFluidState();
              if (this.canMaybePassThrough(level, pos, state, direction, testPos, testState, testFluidState)) {
 -                FluidState newFluid = this.getNewLiquid(level, testPos, testState);
 +                FluidState newFluid = this.getLiquidFromSurroundings(level, testPos, testState, direction); // Sakura - optimise new liquid level
-                 if (canHoldSpecificFluid(level, testPos, testState, newFluid.getType())) {
+                 if (canHoldSpecificFluid(level, testPos, testState, newFluid)) {
                      if (context == null) {
                          context = new FlowingFluid.SpreadContext(level, pos);
-@@ -472,6 +_,13 @@
+@@ -468,6 +_,13 @@
      }
  
-     private static boolean canHoldSpecificFluid(final BlockGetter level, final BlockPos pos, final BlockState state, final Fluid newFluid) {
+     private static boolean canHoldSpecificFluid(final BlockGetter level, final BlockPos pos, final BlockState state, final FluidState newFluid) {
 +        // Sakura start - configure fluids breaking redstone components
 +        if (level instanceof final Level gameLevel
 +            && !gameLevel.sakuraConfig().technical.redstone.fluidsBreakRedstone
@@ -158,7 +158,7 @@
          return !(state.getBlock() instanceof LiquidBlockContainer container) || container.canPlaceLiquid(null, level, pos, state, newFluid);
      }
  
-@@ -484,7 +_,7 @@
+@@ -480,7 +_,7 @@
      @Override
      public void tick(final ServerLevel level, final BlockPos pos, BlockState blockState, FluidState fluidState) {
          if (!fluidState.isSource()) {

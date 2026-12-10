@@ -61,7 +61,7 @@
      }
  
      public FallingBlockEntity(final Level level, final double x, final double y, final double z, final BlockState blockState) {
-@@ -159,7 +_,7 @@
+@@ -155,7 +_,7 @@
              this.move(MoverType.SELF, this.getDeltaMovement());
              this.applyEffectsFromBlocks();
              // Paper start - Configurable falling blocks height nerf
@@ -70,7 +70,7 @@
                  if (this.dropItem && this.level() instanceof final ServerLevel serverLevel && serverLevel.getGameRules().get(GameRules.ENTITY_DROPS)) {
                      this.spawnAtLocation(serverLevel, block);
                  }
-@@ -169,8 +_,8 @@
+@@ -165,8 +_,8 @@
              // Paper end - Configurable falling blocks height nerf
              this.handlePortal();
              if (this.level() instanceof ServerLevel serverLevel && (this.isAlive() || this.forceTickAfterTeleportToDuplicate)) {
@@ -81,7 +81,7 @@
                  boolean isStuckInWater = isConcrete && this.level().getFluidState(pos).is(FluidTags.WATER);
                  double moveVec = this.getDeltaMovement().lengthSqr();
                  if (isConcrete && moveVec > 1.0) {
-@@ -186,7 +_,7 @@
+@@ -182,7 +_,7 @@
                      }
                  }
  
@@ -90,7 +90,7 @@
                      if ((this.time > 100 && this.autoExpire) && (pos.getY() <= this.level().getMinY() || pos.getY() > this.level().getMaxY()) || (this.time > 600 && this.autoExpire)) { // Paper - Expand FallingBlock API
                          if (this.dropItem && serverLevel.getGameRules().get(GameRules.ENTITY_DROPS)) {
                              this.spawnAtLocation(serverLevel, block);
-@@ -202,9 +_,10 @@
+@@ -198,10 +_,11 @@
                              boolean mayReplace = currentState.canBeReplaced(
                                  new DirectionalPlaceContext(this.level(), pos, Direction.DOWN, ItemStack.EMPTY, Direction.UP)
                              );
@@ -98,11 +98,12 @@
                              boolean wouldContinueFalling = FallingBlock.isFree(this.level().getBlockState(pos.below())) && (!isConcrete || !isStuckInWater);
                              boolean wouldSurvive = this.blockState.canSurvive(this.level(), pos) && !wouldContinueFalling;
 -                            if (mayReplace && wouldSurvive) {
+                                 if (this.blockState.hasProperty(BlockStateProperties.WATERLOGGED)
 +                            if (mayReplace && wouldSurvive && isFallingBlockInBounds(serverLevel, pos)) { // Sakura - falling block stacking restrictions
-                                 if (this.blockState.hasProperty(BlockStateProperties.WATERLOGGED) && this.level().getFluidState(pos).is(Fluids.WATER)) {
+                                     && this.level().getFluidState(pos).isSourceOfType(Fluids.WATER)) {
                                      this.blockState = this.blockState.setValue(BlockStateProperties.WATERLOGGED, true);
                                  }
-@@ -250,6 +_,10 @@
+@@ -247,6 +_,10 @@
                                      this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DROP); // CraftBukkit - add Bukkit remove cause
                                      this.callOnBrokenAfterFall(block, pos);
                                      this.spawnAtLocation(serverLevel, block);

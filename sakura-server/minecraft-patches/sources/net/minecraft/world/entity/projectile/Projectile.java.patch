@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/projectile/Projectile.java
 +++ b/net/minecraft/world/entity/projectile/Projectile.java
-@@ -57,6 +_,12 @@
+@@ -58,6 +_,12 @@
      private @Nullable Entity lastDeflectedBy;
      protected boolean hitCancelled = false; // CraftBukkit
  
@@ -13,7 +13,7 @@
      protected Projectile(final EntityType<? extends Projectile> type, final Level level) {
          super(type, level);
      }
-@@ -192,7 +_,20 @@
+@@ -190,7 +_,20 @@
          if (!sourceMovement.isFinite()) {
              sourceMovement = Vec3.ZERO;
          }
@@ -32,14 +32,14 @@
 +
 +        if (relativeVelocity) {
 +            // Sakura end - relative potion velocity
-         this.setDeltaMovement(this.getDeltaMovement().add(sourceMovement.x, source.onGround() ? 0.0 : sourceMovement.y, sourceMovement.z));
+         this.addDeltaMovement(sourceMovement.x, source.onGround() ? 0.0 : sourceMovement.y, sourceMovement.z);
          }
          // Paper end - allow disabling relative velocity
-@@ -485,7 +_,7 @@
+@@ -507,7 +_,7 @@
              }
          }
          // Paper end - Cancel hit for vanished entities
--        return owner == null || this.leftOwner || !owner.isPassengerOfSameVehicle(entity);
+-        return owner == null || this.leftOwner || !owner.isPartOfSameEntityGraph(entity);
 +        return owner == null || this.leftOwner || this.breakInsideOwner() || !owner.isPassengerOfSameVehicle(entity); // Sakura - configure potion mechanics
      }
  
