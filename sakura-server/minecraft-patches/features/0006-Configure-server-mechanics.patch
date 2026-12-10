@@ -197,10 +197,10 @@ index 0000000000000000000000000000000000000000..f8d04ad994c3424bfcd6533ee5452d27
 +}
 diff --git a/me/samsuik/sakura/mechanics/EntityBehaviour.java b/me/samsuik/sakura/mechanics/EntityBehaviour.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..5c8a548974928c2c078a86b2858a79beef9b534c
+index 0000000000000000000000000000000000000000..704031e3c502dc88689e729b8ad17fc3dd1124f5
 --- /dev/null
 +++ b/me/samsuik/sakura/mechanics/EntityBehaviour.java
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,159 @@
 +package me.samsuik.sakura.mechanics;
 +
 +import ca.spottedleaf.moonrise.patches.collisions.CollisionUtil;
@@ -210,13 +210,14 @@ index 0000000000000000000000000000000000000000..5c8a548974928c2c078a86b2858a79be
 +import net.minecraft.tags.BlockTags;
 +import net.minecraft.world.entity.Entity;
 +import net.minecraft.world.entity.LivingEntity;
-+import net.minecraft.world.level.block.Block;
++import net.minecraft.world.level.ClipContext;
 +import net.minecraft.world.level.block.Blocks;
 +import net.minecraft.world.level.block.state.BlockState;
 +import net.minecraft.world.phys.AABB;
++import net.minecraft.world.phys.BlockHitResult;
++import net.minecraft.world.phys.HitResult;
 +import net.minecraft.world.phys.Vec3;
 +import net.minecraft.world.phys.shapes.VoxelShape;
-+import org.jetbrains.annotations.UnknownNullability;
 +import org.jspecify.annotations.NullMarked;
 +import org.jspecify.annotations.Nullable;
 +
@@ -224,6 +225,38 @@ index 0000000000000000000000000000000000000000..5c8a548974928c2c078a86b2858a79be
 +
 +@NullMarked
 +public final class EntityBehaviour {
++
++    public static void rayCastForFallDamageResettingBlocks(
++        final Entity entity,
++        final Vec3 pos,
++        final Vec3 movement,
++        final double movementLength,
++        final MinecraftMechanicsTarget mechanicsTarget
++    ) {
++        if (entity.fallDistance == 0.0 || movementLength < 1.0) {
++            return;
++        }
++
++        final Vec3 checkTo;
++        if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_9)) {
++            final double movementDist = Math.sqrt(movementLength);
++            final double checkDistance = Math.min(movementDist, 8.0);
++            final double checkX = (movement.x() / movementDist) * checkDistance;
++            final double checkY = (movement.y() / movementDist) * checkDistance;
++            final double checkZ = (movement.z() / movementDist) * checkDistance;
++
++            checkTo = pos.add(checkX, checkY, checkZ);
++        } else {
++            checkTo = pos.add(movement);
++        }
++
++        final BlockHitResult hitResult = entity.level()
++            .clip(new ClipContext(pos, checkTo, ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, entity));
++        if (hitResult.getType() != HitResult.Type.MISS) {
++            entity.resetFallDistance();
++        }
++    }
++
 +    public static void handleCollisions(
 +        final Entity entity,
 +        final BlockState effectState,
@@ -1330,7 +1363,7 @@ index a6a2b1295038a3580ebee16b5421857345f72a37..25b2884735568bf6da6a25f58a892364
          PrimedTnt tnt = new PrimedTnt(level, event.getVelocity().getX(), event.getVelocity().getY(), event.getVelocity().getZ(), null); // CraftBukkit
          level.addFreshEntity(tnt);
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554e63f4ec3 100644
+index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..b8d1cb6e7a2978f0134b6ab8ca60fd1ce0e1f928 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -572,6 +572,13 @@ public abstract class Entity
@@ -1377,40 +1410,21 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
                      delta = delta.multiply(this.stuckSpeedMultiplier);
                  }
  
-@@ -1225,11 +1235,40 @@ public abstract class Entity
+@@ -1225,11 +1235,21 @@ public abstract class Entity
              delta = this.maybeBackOffFromEdge(delta, moverType);
              Vec3 movement = this.collide(delta);
              double movementLength = movement.lengthSqr();
 -            if (movementLength > 1.0E-7 || delta.lengthSqr() - movementLength < 1.0E-7) {
-+            // Sakura start - configure server mechanics
-+            if (me.samsuik.sakura.mechanics.EntityBehaviour.canMoveEntity(movementLength, movement, mechanicsTarget)) {
-+                // todo: upd/26.4: mechanic change
-+                if (this.fallDistance != 0.0 && movementLength >= 1.0 && mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_18_2)) {
-+                    final Vec3 checkTo;
-+                    if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_9)) {
-+                        final double movementDist = Math.sqrt(movementLength);
-+                        final double checkDistance = Math.min(movementDist, 8.0);
-+                        final double checkX = (movement.x() / movementDist) * checkDistance;
-+                        final double checkY = (movement.y() / movementDist) * checkDistance;
-+                        final double checkZ = (movement.z() / movementDist) * checkDistance;
-+
-+                        checkTo = this.position().add(checkX, checkY, checkZ);
-+                    } else {
-+                        checkTo = this.position().add(movement);
-+                    }
-+                    // Sakura end - configure server mechanics
-+                    net.minecraft.world.phys.BlockHitResult hitResult = this.level()
-+                        .clip(new ClipContext(this.position(), checkTo, ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, this));
-+                    if (hitResult.getType() != HitResult.Type.MISS) {
-+                        this.resetFallDistance();
-+                    }
-+                }
-+
++            if (me.samsuik.sakura.mechanics.EntityBehaviour.canMoveEntity(movementLength, movement, mechanicsTarget)) { // Sakura - configure server mechanics
                  Vec3 pos = this.position();
 -                Vec3 newPosition = pos.add(movement);
 -                this.addMovementThisTick(new Entity.Movement(pos, newPosition, delta));
 -                this.setPos(newPosition);
 +                // Sakura start - configure server mechanics
++                if (mechanicsTarget.between(me.samsuik.sakura.mechanics.MechanicVersion.v1_18_2, me.samsuik.sakura.mechanics.MechanicVersion.v26_4)) {
++                    me.samsuik.sakura.mechanics.EntityBehaviour.rayCastForFallDamageResettingBlocks(this, pos, movement, movementLength, mechanicsTarget);
++                }
++
 +                if (mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_6)) {
 +                    me.samsuik.sakura.mechanics.EntityBehaviour.changeEntityPosition(this, pos, movement, mechanicsTarget);
 +                } else {
@@ -1422,7 +1436,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
                  this.recordMovement(moverType, movement);
              }
  
-@@ -1253,9 +1292,17 @@ public abstract class Entity
+@@ -1253,9 +1273,17 @@ public abstract class Entity
  
              BlockPos effectPos = this.getOnPosLegacy();
              BlockState effectState = this.level().getBlockState(effectPos);
@@ -1442,7 +1456,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
  
              // CraftBukkit start
              if (this.horizontalCollision && this.getBukkitEntity() instanceof org.bukkit.entity.Vehicle) {
-@@ -1416,7 +1463,7 @@ public abstract class Entity
+@@ -1416,7 +1444,7 @@ public abstract class Entity
          this.finalMovementsThisTick.clear();
          this.finalMovementsThisTick.addAll(this.movementThisTick);
          this.movementThisTick.clear();
@@ -1451,7 +1465,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
              this.finalMovementsThisTick.add(new Entity.Movement(this.oldPosition(), this.position()));
          } else if (this.finalMovementsThisTick.getLast().to.distanceToSqr(this.position()) > 9.9999994E-11F) {
              this.finalMovementsThisTick.add(new Entity.Movement(this.finalMovementsThisTick.getLast().to, this.position()));
-@@ -1711,7 +1758,7 @@ public abstract class Entity
+@@ -1711,7 +1739,7 @@ public abstract class Entity
          double y = movement.y;
          double z = movement.z;
  
@@ -1460,7 +1474,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
          if (y != 0.0) {
              y = this.scanY(currentBox, y, collisionsVoxel, collisionsBB);
              if (y != 0.0) {
-@@ -1845,7 +1892,7 @@ public abstract class Entity
+@@ -1845,7 +1873,7 @@ public abstract class Entity
              ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER, null
          );
          potentialCollisionsBB.addAll(entityAABBs);
@@ -1469,7 +1483,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
  
          final boolean collidedX = collided.x != movement.x;
          final boolean collidedY = collided.y != movement.y;
-@@ -1993,25 +2040,37 @@ public abstract class Entity
+@@ -1993,25 +2021,37 @@ public abstract class Entity
      private void checkInsideBlocks(final List<Entity.Movement> movements, final InsideBlockEffectApplier.StepBasedCollector effectCollector) {
          if (this.isAffectedByBlocks()) {
              LongSet visitedBlocks = this.visitedBlocks;
@@ -1512,7 +1526,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
                      this.checkInsideBlocks(movement.to(), movement.to(), effectCollector, visitedBlocks, 1);
                  }
              }
-@@ -2027,8 +2086,20 @@ public abstract class Entity
+@@ -2027,8 +2067,20 @@ public abstract class Entity
          final LongSet visitedBlocks,
          final int maxMovementIterations
      ) {
@@ -1535,7 +1549,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
          boolean debugEntityBlockIntersections = this.level instanceof ServerLevel serverLevel
              && serverLevel.getServer().debugSubscribers().hasAnySubscriberFor(DebugSubscriptions.ENTITY_BLOCK_INTERSECTIONS);
          AtomicInteger iterations = new AtomicInteger();
-@@ -2036,6 +2107,7 @@ public abstract class Entity
+@@ -2036,6 +2088,7 @@ public abstract class Entity
              from,
              to,
              deflatedBoundingBoxAtTarget,
@@ -1543,7 +1557,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..af8300ef673926debaef7b51ca6b9554
              (blockIntersection, iteration) -> {
                  if (!this.isAlive()) {
                      return false;
-@@ -2059,7 +2131,7 @@ public abstract class Entity
+@@ -2059,7 +2112,7 @@ public abstract class Entity
                          || this.collidedWithShapeMovingFrom(from, to, intersectShape.move(new Vec3(blockIntersection)).toAabbs());
                      FluidState fluidState = state.getFluidState();
                      boolean insideFluid = this.collidedWithFluid(fluidState, blockIntersection, from, to);
