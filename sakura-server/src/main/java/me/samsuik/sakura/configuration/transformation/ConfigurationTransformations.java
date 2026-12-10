@@ -35,6 +35,7 @@ public final class ConfigurationTransformations {
         V11_RemovePhysicsVersion.apply(versionedBuilder);
         V12_RenameUseBlockCacheAcrossExplosions.apply(versionedBuilder);
         V13_CleanupConfigNames.apply(versionedBuilder);
+        V14_RelocateHeightLimit.apply(versionedBuilder);
         // ADD FUTURE VERSIONED TRANSFORMS TO versionedBuilder HERE
         versionedBuilder.build().apply(node);
     }
@@ -58,7 +59,7 @@ public final class ConfigurationTransformations {
     }
 
     public static TransformAction newValue(final Function<ConfigurationNode, @Nullable Object> func) {
-        return (k, v) -> {
+        return (_, v) -> {
             if (!v.virtual()) {
                 Object val = func.apply(v);
                 if (val != null) {
@@ -74,7 +75,7 @@ public final class ConfigurationTransformations {
     }
 
     public static TransformAction move(final NodePath path) {
-        return (p, n) -> path.array();
+        return (_, _) -> path.array();
     }
 
     private ConfigurationTransformations() {}

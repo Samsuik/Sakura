@@ -32,7 +32,7 @@ import java.util.Set;
 
 @SuppressWarnings({"FieldCanBeLocal", "FieldMayBeFinal", "NotNullFieldNotInitialized", "InnerClassMayBeStatic", "RedundantSuppression"})
 public final class WorldConfiguration extends ConfigurationPart {
-    static final int CURRENT_VERSION = 13;
+    static final int CURRENT_VERSION = 14;
 
     private transient final Identifier worldIdentifier;
     WorldConfiguration(final Identifier worldIdentifier) {
@@ -102,6 +102,8 @@ public final class WorldConfiguration extends ConfigurationPart {
                 it's recommended that this is set to 20 values lower than 14 can cause issues."""
             )
             public IntOr.Disabled instantBlockFallingLimit = IntOr.Disabled.DISABLED;
+            @Comment("Removes cannoning entities at or above this Y level.")
+            public IntOr.Disabled heightLimit = IntOr.Disabled.DISABLED;
         }
 
         public Tnt tnt = new Tnt();
@@ -147,16 +149,16 @@ public final class WorldConfiguration extends ConfigurationPart {
                 between explosions which enables other optimisations."""
             )
             public boolean batchExplosions = true;
-            @Comment(
-                "If no blocks that can be destroyed have been found in the last 12 explosions" +
-                "then explosions will no longer attempt to destroy blocks.\n" +
-                "Requires batch-explosions to be enabled."
+            @Comment("""
+                If no blocks that can be destroyed have been found in the last 12 explosions
+                then explosions will no longer attempt to destroy blocks.
+                Requires batch-explosions to be enabled."""
             )
             public boolean avoidRedundantBlockSearches = false;
-            @Comment(
-                "Reuse the block cache across explosions.\n" +
-                "This is incompatible with plugins that modify blocks during the explosion event.\n" +
-                "Requires batch-explosions to be enabled."
+            @Comment("""
+                Reuse the block cache across explosions.
+                This is incompatible with plugins that modify blocks during the explosion event.
+                Requires batch-explosions to be enabled."""
             )
             public boolean reuseBlockCacheAcrossExplosions = false;
             @Comment("""
@@ -193,10 +195,10 @@ public final class WorldConfiguration extends ConfigurationPart {
             public boolean explosionsDropItems = true;
             public boolean breakBlocksWhenOutsideTheWorldBorder = true;
 
-            @Comment(
-                "Protects blocks above the configured height from explosions.\n" +
-                "Can be useful to protect regen caps at sky limit, and protecting the\n" +
-                "nether roof when bedrock is a durable-material."
+            @Comment("""
+                Protects blocks above the configured height from explosions.
+                Can be useful to protect regen caps at sky limit, and protecting the
+                nether roof when bedrock is a durable-material."""
             )
             public IntOr.Disabled protectBlocksAboveY = IntOr.Disabled.DISABLED;
 
@@ -267,7 +269,6 @@ public final class WorldConfiguration extends ConfigurationPart {
                 * 'Legacy': true"""
             )
             public boolean floatingPointFix = false;
-            public IntOr.Disabled heightLimit = IntOr.Disabled.DISABLED;
             @Comment("""
                 Replicate mechanics from old Minecraft versions and behaviour from
                 other forks. All versions from 1.8.2 are supported.
@@ -413,8 +414,7 @@ public final class WorldConfiguration extends ConfigurationPart {
         public boolean ironGolemsTakeFalldamage = false;
         @Comment(
             "Try to insert items into hoppers below mobs when they die.\n" +
-            "Items are directly inserted into hoppers, and only added to the world\n" +
-            "if they did not fit."
+            "Items are directly inserted into hoppers, and only added to the world if they did not fit."
         )
         public boolean insertItemsIntoHoppersOnDeath = false;
         @Comment("Prevent spawner nerfed mobs pushing entities")
@@ -444,10 +444,7 @@ public final class WorldConfiguration extends ConfigurationPart {
         public final class ThrownPotion extends ConfigurationPart {
             public double horizontalSpeed = 1.0;
             public double verticalSpeed = 1.0;
-            @Comment(
-                "Allows potions to break inside the throwing entity.\n" +
-                "This reverts behaviour back to how it was on 1.8"
-            )
+            @Comment("Allows potions to break inside the throwing entity. This reverts behaviour back to how it was on 1.8")
             public boolean allowBreakingInsideEntities = false;
             public boolean disableRelativePotionVelocity = false;
         }
