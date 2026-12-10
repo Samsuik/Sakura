@@ -69,7 +69,9 @@ public final class GlobalConfiguration extends ConfigurationPart {
     public final class Players extends ConfigurationPart {
         public Combat combat = new Combat();
         public final class Combat extends ConfigurationPart {
+            @Comment("Allows players to block with swords.")
             public boolean blockWithSwords = false;
+            @Comment("Removes the 1.6 blocks of extra attack range from spears")
             public boolean spearsHaveExtraAttackRange = true;
         }
 

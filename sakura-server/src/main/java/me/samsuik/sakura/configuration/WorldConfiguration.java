@@ -54,18 +54,18 @@ public final class WorldConfiguration extends ConfigurationPart {
             For cannon testing servers it's recommended that merging is disabled
             or there's a plugin using the Sakura API to toggle it.
             
-            - 'NONE'
+            * 'NONE'
               - Disables entity merging
-            - 'STRICT'
+            * 'STRICT'
               - Merges sequential entities together with the same position and state.
               - This is a safe option intended as a fallback in case there are any
               - issues with the more aggressive merge levels.
-            - 'LENIENT'
+            * 'LENIENT'
               - Merges entities in any order with the same position and state.
               - Since entities can merge in any order this allows entities to be merged
               - together before being shoved around by pistons or tnt, which helps
               - significantly reduce explosion and piston lag in cannons.
-            - 'SPAWN'
+            * 'SPAWN'
               - For the first 10 cannons of a cannon firing this is identical to LENIENT merging,
               - after that entities have a high chance to immediately merge on spawn.
               - There's randomness to discourage people abusing merging to make faster cannons."""
@@ -74,11 +74,11 @@ public final class WorldConfiguration extends ConfigurationPart {
         public boolean tntAndSandAffectedByBubbleColumns = true;
 
         @Comment("""
-            When cannon entities are moving faster than 64 b/pt horizontally,
-            all non full blocks are treated as a full block. This allows
-            cannons to stack against cactus and fence walls."""
+            When cannon entities are moving faster than 64 b/pt horizontally all non full blocks are treated as a full block.
+            This allows cannons to stack against cactus and fence walls."""
         )
         public boolean collideWithNonFullBlocks = false;
+        @Comment("Whether cannoning entities should load chunks on movement. These chunks remain loaded for 200 ticks.")
         public boolean loadChunks = false;
 
         public Restrictions restrictions = new Restrictions();
@@ -117,11 +117,16 @@ public final class WorldConfiguration extends ConfigurationPart {
 
         public Sand sand = new Sand();
         public final class Sand extends ConfigurationPart {
+            @Comment("Allows falling blocks to despawn inside moving pistons")
             public boolean despawnInsideMovingPistons = true;
+            @Comment("Whether concrete falling blocks should solidify in contact with water")
             public boolean concreteSolidifyInWater = true;
 
+            @Comment("If falling blocks can stack against the border. Setting this to `false` disables border cannons.")
             public boolean canStackAgainstBorder = true;
+            @Comment("If falling blocks can stack at world height. Setting this to `false` disables roof cannons.")
             public boolean canStackAtWorldHeight = true;
+            @Comment("Whether falling blocks should drop items when failing to stack or timing out")
             public boolean dropItems = true;
 
             @Comment(
@@ -184,6 +189,7 @@ public final class WorldConfiguration extends ConfigurationPart {
 
             public boolean protectScaffoldingFromCreepers = false;
             public boolean destroyWaterloggedBlocks = false;
+            @Comment("Allow explosions to explode lava. When exploding lava no block updates are provided to stop regens.")
             public boolean explodeLava = false;
 
             @Comment(
@@ -306,10 +312,9 @@ public final class WorldConfiguration extends ConfigurationPart {
     public Technical technical;
     public final class Technical extends ConfigurationPart {
         public boolean dispenserRandomItemSelection = true;
-        @Comment("""
-            Puts hoppers to sleep when items cannot be moved.
-            This can cause issues with redstone contraptions that rely on DUD's
-            to detect when hoppers fail to move items."""
+        @Comment(
+            "Puts hoppers to sleep when items cannot be moved.\n" +
+            "This can cause issues with redstone contraptions that rely on DUD's to detect when hoppers fail to move items."
         )
         public boolean optimiseIdleHopperTicking = true;
 
@@ -337,12 +342,16 @@ public final class WorldConfiguration extends ConfigurationPart {
     public final class Players extends ConfigurationPart {
         public Combat combat = new Combat();
         public final class Combat extends ConfigurationPart {
-            @Comment("Reverts the attack cooldown and damage calculations to how it was on 1.8")
+            @Comment("Reverts the attack cooldown and damage calculations to 1.8 behaviour")
             public boolean legacyCombatMechanics = false;
             public boolean allowSweepAttacks = true;
+            @Comment("Allows 50% of the damage received to pass through an active shield, similar to sword blocking.")
             public boolean shieldDamageReduction = false;
+            @Comment("Reverts strength and weakness potion effects to 1.8 behaviour")
             public boolean oldPotionEffects = false;
+            @Comment("Reverts enchanted golden apples to 1.8 behaviour")
             public boolean oldEnchantedGoldenApple = false;
+            @Comment("Disables damage indicator particles and combat sound effects")
             public boolean oldSoundsAndParticleEffects = false;
             public boolean fastHealthRegen = true;
 
@@ -357,7 +366,16 @@ public final class WorldConfiguration extends ConfigurationPart {
                 "This can prevent arrows and maces instantly killing players."
             )
             public DoubleOr.Disabled maxDamage = DoubleOr.Disabled.DISABLED;
+            @Comment("Maximum damage armour can receive at once")
             public IntOr.Default maxArmourDamage = IntOr.Default.USE_DEFAULT;
+            @Comment("""
+                Override the base attack damage of any item.
+                item-attack-damage-override:
+                  stone: 1000
+                  diamond_sword: 7
+                  netherite_sword: 10
+                """
+            )
             public Map<Item, Double> itemAttackDamageOverride = new HashMap<>();
 
             @PostProcess
@@ -408,13 +426,14 @@ public final class WorldConfiguration extends ConfigurationPart {
 
     public Entity entity;
     public final class Entity extends ConfigurationPart {
+        @Comment("Disables the 'awareness' of mobs when they spawn. This is permanent, any mobs spawned will remain unaware.")
         public boolean disableMobAi = false;
         public boolean waterSensitivity = true;
         public boolean instantDeathAnimation = false;
         public boolean ironGolemsTakeFalldamage = false;
         @Comment(
             "Try to insert items into hoppers below mobs when they die.\n" +
-            "Items are directly inserted into hoppers, and only added to the world if they did not fit."
+            "Items are directly inserted into hoppers, and only added to the world if they could not fit."
         )
         public boolean insertItemsIntoHoppersOnDeath = false;
         @Comment("Prevent spawner nerfed mobs pushing entities")
@@ -444,7 +463,7 @@ public final class WorldConfiguration extends ConfigurationPart {
         public final class ThrownPotion extends ConfigurationPart {
             public double horizontalSpeed = 1.0;
             public double verticalSpeed = 1.0;
-            @Comment("Allows potions to break inside the throwing entity. This reverts behaviour back to how it was on 1.8")
+            @Comment("Allows potions to break inside the player. This reverts behaviour back to how it was on 1.8")
             public boolean allowBreakingInsideEntities = false;
             public boolean disableRelativePotionVelocity = false;
         }
