@@ -48,24 +48,68 @@ public final class WorldConfiguration extends ConfigurationPart {
 
     public Cannons cannons;
     public final class Cannons extends ConfigurationPart {
+        @Comment("""
+            Cannoning entities are merged together depending on the merge level.
+            
+            For cannon testing servers it's recommended that merging is disabled
+            or there's a plugin using the Sakura API to toggle it.
+            
+            - 'NONE'
+              - Disables entity merging
+            - 'STRICT'
+              - Merges sequential entities together with the same position and state.
+              - This is a safe option intended as a fallback in case there are any
+              - issues with the more aggressive merge levels.
+            - 'LENIENT'
+              - Merges entities in any order with the same position and state.
+              - Since entities can merge in any order this allows entities to be merged
+              - together before being shoved around by pistons or tnt, which helps
+              - significantly reduce explosion and piston lag in cannons.
+            - 'SPAWN'
+              - For the first 10 cannons of a cannon firing this is identical to LENIENT merging,
+              - after that entities have a high chance to immediately merge on spawn.
+              - There's randomness to discourage people abusing merging to make faster cannons."""
+        )
         public MergeLevel mergeLevel = MergeLevel.LENIENT;
         public boolean tntAndSandAffectedByBubbleColumns = true;
 
+        @Comment("""
+            When cannon entities are moving faster than 64 b/pt horizontally,
+            all non full blocks are treated as a full block. This allows
+            cannons to stack against cactus and fence walls."""
+        )
         public boolean collideWithNonFullBlocks = false;
         public boolean loadChunks = false;
 
         public Restrictions restrictions = new Restrictions();
         public final class Restrictions extends ConfigurationPart {
-            @Comment("The amount of blocks that can be travelled before changing direction is restricted")
+            @Comment("Amount of blocks that can be travelled before changing direction is restricted")
             public IntOr.Disabled leftShootingThreshold = IntOr.Disabled.DISABLED;
-            @Comment("The maximum amount of blocks that a cannon can adjust")
+            @Comment("Maximum amount of blocks that a cannon can adjust")
             public IntOr.Disabled maxAdjustDistance = IntOr.Disabled.DISABLED;
-            @Comment("The maximum amount of falling blocks that can fall instantly")
+            @Comment("""
+                Maximum amount of falling blocks in the same stack that can become an
+                entity in the same tick.
+                
+                A stack of falling blocks when updated bottom to top can all become
+                an entity in the same tick.
+                
+                This behaviour is often used for sand compressions but can be a problem
+                when nuking sand walls, all the sand becomes an entity and is then flung
+                around by the nuke causing an immense amount of lag.
+                
+                If you want to restrict this behaviour without breaking sand compressions,
+                it's recommended that this is set to 20 values lower than 14 can cause issues."""
+            )
             public IntOr.Disabled instantBlockFallingLimit = IntOr.Disabled.DISABLED;
         }
 
         public Tnt tnt = new Tnt();
         public final class Tnt extends ConfigurationPart {
+            @Comment(
+                "Sends TNT position and motion updates every tick while in water.\n" +
+                "This can cause players with slow internet connections to lag out."
+            )
             public boolean forcePositionUpdates = false;
         }
 
@@ -78,15 +122,53 @@ public final class WorldConfiguration extends ConfigurationPart {
             public boolean canStackAtWorldHeight = true;
             public boolean dropItems = true;
 
+            @Comment(
+                "Replace blocks without a collision instead of dropping as an item.\n" +
+                "Allows sand to replace banners, signs, redstone and other blocks without a collision."
+            )
             public boolean replaceBlocksWithoutCollision = false;
         }
 
         public Explosion explosion = new Explosion();
         public final class Explosion extends ConfigurationPart {
+            @Comment("""
+                Sends a probe event to check for protected regions and protection blocks.
+                If the probe event is cancelled or the block list is cleared then the region
+                is deemed to be protected and explosions will not attempt to destroy blocks.
+                
+                This can significantly reduce lag on cannon testing servers.
+                This has no effect on faction servers and may interfere with raid/cannon limits."""
+            )
             public boolean optimiseProtectedRegions = false;
-            public boolean avoidRedundantBlockSearches = false;
-            public boolean reuseBlockCacheAcrossExplosions = false;
+            @Comment("""
+                Batches explosions together from the same source.
+                
+                This helps with data locality and allows information to be shared
+                between explosions which enables other optimisations."""
+            )
             public boolean batchExplosions = true;
+            @Comment(
+                "If no blocks that can be destroyed have been found in the last 12 explosions" +
+                "then explosions will no longer attempt to destroy blocks.\n" +
+                "Requires batch-explosions to be enabled."
+            )
+            public boolean avoidRedundantBlockSearches = false;
+            @Comment(
+                "Reuse the block cache across explosions.\n" +
+                "This is incompatible with plugins that modify blocks during the explosion event.\n" +
+                "Requires batch-explosions to be enabled."
+            )
+            public boolean reuseBlockCacheAcrossExplosions = false;
+            @Comment("""
+                Reduces exposure ray casts by performing 9 ray casts to each
+                corner and the center of an entity, to quickly determine if
+                the entity is completely visible or obstructed.
+              
+                If the entity is determined to be partially obscured then the
+                remaining raycasts are performed to match vanilla behaviour.
+   
+                Requires batch-explosions to be enabled."""
+            )
             public boolean reduceExposureRaycasts = false;
 
             public Map<Block, DurableMaterial> durableMaterials = Util.make(new Reference2ObjectOpenHashMap<>(), map -> {
@@ -101,6 +183,11 @@ public final class WorldConfiguration extends ConfigurationPart {
             public boolean protectScaffoldingFromCreepers = false;
             public boolean destroyWaterloggedBlocks = false;
             public boolean explodeLava = false;
+
+            @Comment(
+                "Removes the randomness from explosions when destroying blocks.\n" +
+                "Explosion rays are given an intensity of `radius * 1.12`."
+            )
             public boolean consistentRadius = false;
             public boolean explosionsHurtPlayers = true;
             public boolean explosionsDropItems = true;
@@ -108,8 +195,8 @@ public final class WorldConfiguration extends ConfigurationPart {
 
             @Comment(
                 "Protects blocks above the configured height from explosions.\n" +
-                "Can be used to replicate the regen caps found on complexmc, and\n" +
-                "useful for protecting the nether roof when bedrock is a durable-material."
+                "Can be useful to protect regen caps at sky limit, and protecting the\n" +
+                "nether roof when bedrock is a durable-material."
             )
             public IntOr.Disabled protectBlocksAboveY = IntOr.Disabled.DISABLED;
 
@@ -119,18 +206,92 @@ public final class WorldConfiguration extends ConfigurationPart {
             }
         }
 
+        @Comment("""
+            All the important mechanics related to cannoning. If you're
+            a server owner looking to configure cannoning on your server,
+            this is what you were looking for.
+            
+            There are a lot of setting here you can change, but to simplify
+            things, there are three main mechanic sets used across servers:
+            * 'Vanilla'
+            * 'Modern' - Like vanilla but with QOL improvements for cannoners
+            * 'Legacy' - 1.8 like mechanics, incompatible with modern cannons
+            
+            If you want to use one of these mechanic sets, each config option
+            in this section has a comment listing the corresponding values."""
+        )
         public Mechanics mechanics = new Mechanics();
         public final class Mechanics extends ConfigurationPart {
+            @Comment("""
+                Modifies the TNT spawn velocity
+                * 'ALL' - Vanilla behaviour
+                * 'Y' - Tnt has Y velocity upon spawning.
+                * 'NONE' - Tnt does not have any velocity upon spawning.
+                
+                Mechanic Sets:
+                * 'Vanilla': 'ALL'
+                * 'Modern': 'NONE'
+                * 'Legacy': 'Y'"""
+            )
             public TntSpread tntSpread = TntSpread.ALL;
+            @Comment("""
+                Whether TNT can flow in water
+
+                Mechanic Sets:
+                * 'Vanilla': true
+                * 'Modern': false
+                * 'Legacy': false"""
+            )
             public boolean tntFlowsInWater = true;
+            @Comment("""
+                This changes the point at which explosions affect falling blocks to match TNT.
+                
+                In vanilla, explosions affect falling blocks 0.833 blocks from the base of the entity
+                while tnt is affected from the bottom. This causes tnt and sand to become separated at
+                the wall.
+
+                Mechanic Sets:
+                * 'Vanilla': false
+                * 'Modern': true
+                * 'Legacy': true"""
+            )
             public boolean heightParity = false;
+            @Comment("""
+                Workaround for falling blocks breaking below Y-0,
+                due to floating point errors during movement clipping
+                them inside blocks.
+                
+                Mechanic Sets:
+                * 'Vanilla': false
+                * 'Modern': true
+                * 'Legacy': true"""
+            )
             public boolean floatingPointFix = false;
             public IntOr.Disabled heightLimit = IntOr.Disabled.DISABLED;
+            @Comment("""
+                Replicate mechanics from old Minecraft versions and behaviour from
+                other forks. All versions from 1.8.2 are supported.
+                
+                There are two special version modes:
+                * 'latest' - always uses the latest version if you want to stay up to date
+                * 'legacy' - replicates 1.8.8 paper behaviour with `fix-cannons` enabled
+                
+                Server Types: ['vanilla', 'spigot', 'paper', 'sake']
+                
+                Mechanic Sets:
+                * 'Vanilla': 'latest'
+                * 'Modern': 'latest'
+                * 'Legacy': 'legacy'"""
+            )
             public MinecraftMechanicsTarget mechanicsTarget = MinecraftMechanicsTarget.latest();
-
-            @Comment(
-                "Replaces the optimize-explosions option in the paper config." +
-                "In Sakura it's a misleading option that hurts performance and breaks cannons."
+            @Comment("""
+                Replaces the optimize-explosions option in the paper world config.
+                This hurts performance in Sakura, and breaks OSRB's and bedrock level cannons.
+                
+                Mechanic Sets:
+                * 'Vanilla': false
+                * 'Modern': false
+                * 'Legacy': true"""
             )
             public boolean brokenPaperExplosionBehaviour = false;
 
@@ -144,9 +305,10 @@ public final class WorldConfiguration extends ConfigurationPart {
     public Technical technical;
     public final class Technical extends ConfigurationPart {
         public boolean dispenserRandomItemSelection = true;
-        @Comment(
-            "Only tick hoppers when items are able to be moved\n" +
-            "This can cause issues with redstone contraptions that rely on DUD's to detect when hoppers fail to move items."
+        @Comment("""
+            Puts hoppers to sleep when items cannot be moved.
+            This can cause issues with redstone contraptions that rely on DUD's
+            to detect when hoppers fail to move items."""
         )
         public boolean optimiseIdleHopperTicking = true;
 
@@ -156,9 +318,10 @@ public final class WorldConfiguration extends ConfigurationPart {
             public boolean fluidsBreakRedstone = true;
         }
 
-        @Comment(
-            "Allow TNT duplication while `allow-piston-duplication` is disabled.\n" +
-            "This exists so servers can enable TNT duplication without reintroducing the other forms of piston duplication."
+        @Comment("""
+            Allow TNT duplication when `allow-piston-duplication` is disabled.
+            This exists so servers can enable TNT duplication without reintroducing
+            other forms of piston duplication."""
         )
         public boolean allowTntDuplication = false;
 
@@ -173,6 +336,7 @@ public final class WorldConfiguration extends ConfigurationPart {
     public final class Players extends ConfigurationPart {
         public Combat combat = new Combat();
         public final class Combat extends ConfigurationPart {
+            @Comment("Reverts the attack cooldown and damage calculations to how it was on 1.8")
             public boolean legacyCombatMechanics = false;
             public boolean allowSweepAttacks = true;
             public boolean shieldDamageReduction = false;
@@ -183,7 +347,7 @@ public final class WorldConfiguration extends ConfigurationPart {
 
             @Comment(
                 "A cooldown for the lunge enchantment in milliseconds.\n" +
-                "\"disabled\" disables the lunge enchantment, 0 is for no delay (vanilla)."
+                "'disabled' disables the lunge enchantment, 0 is for no delay (vanilla)."
             )
             public IntOr.Disabled lungeCooldown = new IntOr.Disabled(OptionalInt.of(0));
 
@@ -216,6 +380,7 @@ public final class WorldConfiguration extends ConfigurationPart {
 
             public Sprinting sprinting = new Sprinting();
             public final class Sprinting extends ConfigurationPart {
+                @Comment("Extra knockback requires a fully charged attack")
                 public boolean requireFullAttack = true;
                 public double extraKnockback = 0.5;
                 @Comment("Delay between extra knockback hits in milliseconds")
@@ -231,12 +396,12 @@ public final class WorldConfiguration extends ConfigurationPart {
             public double shieldHitKnockback = 0.5;
         }
 
-        @Comment("Prevents players swimming, gliding or using riptide to enter small holes")
+        @Comment("Prevent players swimming, crawling, riptide or using elytra to move through 1 block tall gaps.")
         public boolean posesShrinkCollisionBox = true;
         public boolean fishingHooksPullEntities = true;
         public boolean preventPlacingSpawnEggsInsideBlocks = false;
 
-        @Comment("Collide with cobwebs when there's a full block on top")
+        @Comment("If there's a full block on top of a cobweb this will prevent players moving inside the cobweb.")
         public boolean collideWithCobwebs = false;
     }
 
@@ -246,7 +411,13 @@ public final class WorldConfiguration extends ConfigurationPart {
         public boolean waterSensitivity = true;
         public boolean instantDeathAnimation = false;
         public boolean ironGolemsTakeFalldamage = false;
+        @Comment(
+            "Try to insert items into hoppers below mobs when they die.\n" +
+            "Items are directly inserted into hoppers, and only added to the world\n" +
+            "if they did not fit."
+        )
         public boolean insertItemsIntoHoppersOnDeath = false;
+        @Comment("Prevent spawner nerfed mobs pushing entities")
         public boolean nerfedMobsCanPushEntities = false;
 
         public Items items = new Items();
@@ -273,13 +444,19 @@ public final class WorldConfiguration extends ConfigurationPart {
         public final class ThrownPotion extends ConfigurationPart {
             public double horizontalSpeed = 1.0;
             public double verticalSpeed = 1.0;
+            @Comment(
+                "Allows potions to break inside the throwing entity.\n" +
+                "This reverts behaviour back to how it was on 1.8"
+            )
             public boolean allowBreakingInsideEntities = false;
             public boolean disableRelativePotionVelocity = false;
         }
 
         public EnderPearl enderPearl = new EnderPearl();
         public final class EnderPearl extends ConfigurationPart {
+            @Comment("Enderpearls collide with fencegates, cobwebs and string")
             public boolean useOutlineForCollision = false;
+            @Comment("Prevent players using enderpearls to glitch through blocks")
             public boolean preventTeleportingInsideBlocks = false;
             public boolean slowedDownByWater = true;
             public boolean randomSpreadWhenThrown = true;
@@ -294,11 +471,13 @@ public final class WorldConfiguration extends ConfigurationPart {
 
         public BlockGeneration blockGeneration = new BlockGeneration();
         public final class BlockGeneration extends ConfigurationPart {
+            @Comment("Reverts the lava/water interaction back to 1.8 behaviour")
             public boolean legacyBlockFormation = false;
         }
 
         public Crops crops = new Crops();
         public final class Crops extends ConfigurationPart {
+            @Comment("Makes crops use a random chance to grow instead of aging")
             public boolean useRandomChanceToGrow = false;
             public IntOr.Default minCactusFlowerGrowthHeight = IntOr.Default.USE_DEFAULT;
         }
