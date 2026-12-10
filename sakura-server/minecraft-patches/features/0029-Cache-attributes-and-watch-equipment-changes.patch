@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Mon, 13 Apr 2026 12:59:59 +0100
+Subject: [PATCH] Cache attributes and watch equipment changes
+
+
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index dd2df5f84147cfcf193df72c9c5d86adf17b8d63..4ffbac5993968b0ff3bd38c476758b0e278c6d01 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -363,6 +363,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         return (float) damage;
+     }
+     // Sakura end - legacy combat mechanics & attack damage override
++    // Sakura start - cache attribute and equipment changes
++    private final me.samsuik.sakura.tracking.watchers.AttributeValueWatcher wayPointTransmitRangeWatcher;
++    private final me.samsuik.sakura.tracking.watchers.AttributeValueWatcher gravityWatcher;
++    private final me.samsuik.sakura.tracking.watchers.AttributeValueWatcher movementEfficiencyWatcher;
++    private final me.samsuik.sakura.tracking.watchers.AnyChangeWatcher<EntityEquipment> equipmentWatcher;
++    public boolean equipmentEmpty;
++    // Sakura end - cache attribute and equipment changes
+ 
+     protected LivingEntity(final EntityType<? extends LivingEntity> type, final Level level) {
+         super(type, level);
+@@ -376,6 +383,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         this.setYRot(this.random.nextFloat() * 360.0F);
+         this.yHeadRot = this.getYRot();
+         this.brain = this.makeBrain(Brain.Packed.EMPTY);
++        // Sakura start - cache attribute and equipment changes
++        this.wayPointTransmitRangeWatcher = new me.samsuik.sakura.tracking.watchers.AttributeValueWatcher(this.attributes, Attributes.WAYPOINT_TRANSMIT_RANGE);
++        this.gravityWatcher = new me.samsuik.sakura.tracking.watchers.AttributeValueWatcher(this.attributes, Attributes.GRAVITY);
++        this.movementEfficiencyWatcher = new me.samsuik.sakura.tracking.watchers.AttributeValueWatcher(this.attributes, Attributes.MOVEMENT_EFFICIENCY);
++        this.equipmentWatcher = new me.samsuik.sakura.tracking.watchers.AnyChangeWatcher<>(this.equipment);
++        // Sakura end - cache attribute and equipment changes
+     }
+ 
+     @Override
+@@ -595,7 +608,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     @Override
+     protected float getBlockSpeedFactor() {
+-        return Mth.lerp((float)this.getAttributeValue(Attributes.MOVEMENT_EFFICIENCY), super.getBlockSpeedFactor(), 1.0F);
++        return Mth.lerp((float)this.movementEfficiencyWatcher.getValue(), super.getBlockSpeedFactor(), 1.0F); // Sakura - cache attribute and equipment changes
+     }
+ 
+     private static float computeModifiedFriction(final float friction, final float modifier) {
+@@ -3204,7 +3217,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     @Override
+     public double getDefaultGravity() {
+-        return this.getAttributeValue(Attributes.GRAVITY);
++        return this.gravityWatcher.getValue(); // Sakura - cache attribute and equipment changes
+     }
+ 
+     @Override
+@@ -3294,7 +3307,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     protected void travelInWater(final Vec3 input, final double baseGravity, final boolean isFalling, final double oldY) {
+         float slowDown = this.isSprinting() ? 0.9F : this.getWaterSlowDown();
+         float speed = 0.02F;
+-        float waterWalker = (float)this.getAttributeValue(Attributes.WATER_MOVEMENT_EFFICIENCY);
++        float waterWalker = (float)this.movementEfficiencyWatcher.getValue(); // Sakura - cache attribute and equipment changes
+         if (!this.onGround()) {
+             waterWalker *= 0.5F;
+         }
+@@ -3575,7 +3588,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+                 }
+             }
+ 
+-            this.detectEquipmentUpdates();
++            // Sakura start - cache attribute and equipment changes
++            if (this.equipmentWatcher.hasChanged()) {
++                this.detectEquipmentUpdates();
++                this.equipmentEmpty = this.equipment.isEmpty();
++            }
++            // Sakura end - cache attribute and equipment changes
+             if (this.tickCount % 20 == 0) {
+                 this.getCombatTracker().recheckStatus();
+             }
+@@ -3853,7 +3871,11 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+             this.lerpHeadSteps--;
+         }
+ 
+-        this.equipment.tick(this);
++        // Sakura start - cache attribute and equipment changes
++        if (!this.equipmentEmpty) {
++            this.equipment.tick(this);
++        }
++        // Sakura end - cache attribute and equipment changes
+         Vec3 movement = this.getDeltaMovement();
+         double dx = movement.x;
+         double dy = movement.y;
+@@ -5109,7 +5131,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     @Override
+     public boolean isTransmittingWaypoint() {
+-        return this.getAttributeValue(Attributes.WAYPOINT_TRANSMIT_RANGE) > 0.0;
++        return this.wayPointTransmitRangeWatcher.getValue() > 0.0; // Sakura - cache attribute and equipment changes
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/item/enchantment/EnchantmentHelper.java b/net/minecraft/world/item/enchantment/EnchantmentHelper.java
+index ce8dffcd0d47864d8eff8acd98b23e24dbd93d49..0463de683f079378096ff642e60ceac7ae0c9bbd 100644
+--- a/net/minecraft/world/item/enchantment/EnchantmentHelper.java
++++ b/net/minecraft/world/item/enchantment/EnchantmentHelper.java
+@@ -155,6 +155,7 @@ public class EnchantmentHelper {
+     }
+ 
+     private static void runIterationOnEquipment(final LivingEntity owner, final EnchantmentHelper.EnchantmentInSlotVisitor method) {
++        if (owner.equipmentEmpty) return; // Sakura - cache attribute and equipment changes
+         for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+             runIterationOnItem(owner.getItemBySlot(slot), slot, owner, method);
+         }

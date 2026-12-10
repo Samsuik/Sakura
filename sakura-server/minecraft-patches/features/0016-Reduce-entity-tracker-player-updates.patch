@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Thu, 30 Nov 2023 15:54:49 +0000
+Subject: [PATCH] Reduce entity tracker player updates
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 853b13d3a3ae017c22e4141bba3e2529b1175e3c..58a9c24b241ba24726b6a000f89fdef14b7ea956 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -988,7 +988,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                 }
+ 
+                 UpdateInterval updateInterval = type.hasUpdateInterval() ? UpdateInterval.periodic(type.updateInterval()) : UpdateInterval.NEVER;
+-                ChunkMap.TrackedEntity trackedEntity = new ChunkMap.TrackedEntity(entity, range, updateInterval, type.trackDeltas());
++                ChunkMap.TrackedEntity trackedEntity = new ChunkMap.TrackedEntity(entity, range, updateInterval, type.trackDeltas(), type.updateInterval()); // Sakura - reduce entity tracker player updates
+                 this.entityMap.put(entity.getId(), trackedEntity);
+                 // Paper start - optimise entity tracker
+                 if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity() != null) {
+@@ -1061,7 +1061,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             for (int i = 0, len = trackerEntities.size(); i < len; ++i) {
+                 final Entity entity = trackerEntitiesRaw[i];
+                 final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+-                if (tracker == null) {
++                if (tracker == null || !tracker.shouldUpdatePlayers()) { // Sakura - reduce entity tracker player updates
+                     continue;
+                 }
+                 ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$tick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers);
+@@ -1334,12 +1334,41 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             return !this.seenBy.isEmpty();
+         }
+         // Paper end - optimise entity tracker
++        // Sakura start - reduce entity tracker player updates
++        private final int updatePlayerInterval;
++        private net.minecraft.world.phys.Vec3 lastUpdatedPosition;
++
++        public final boolean shouldUpdatePlayers() {
++            // Players have to be updated every tick otherwise they can turn invisible when teleporting
++            if (this.entity instanceof net.minecraft.world.entity.player.Player || this.entity.tickCount % this.updatePlayerInterval == 0) {
++                return true;
++            }
++
++            final net.minecraft.world.phys.Vec3 lastPosition = this.lastUpdatedPosition;
++            this.lastUpdatedPosition = this.entity.position();
++            return this.entity.position().distanceToSqr(lastPosition) >= (double) this.range / 2.0;
++        }
+ 
+         public TrackedEntity(final Entity entity, final int range, final UpdateInterval updateInterval, final boolean trackDelta) {
++            this(entity, range, updateInterval, trackDelta, 0);
++        }
++
++        public TrackedEntity(
++            final Entity entity,
++            final int range,
++            final UpdateInterval updateInterval,
++            final boolean trackDelta,
++            final int updatePeriod
++        ) {
++            // Sakura end - reduce entity tracker player updates
+             this.serverEntity = new ServerEntity(ChunkMap.this.level, entity, updateInterval, trackDelta, this, this.seenBy); // Paper
+             this.entity = entity;
+             this.range = range;
+             this.lastSectionPos = SectionPos.of(entity);
++            // Sakura start - reduce entity tracker player updates
++            this.updatePlayerInterval = Math.clamp(updatePeriod, 1, 20);
++            this.lastUpdatedPosition = entity.position();
++            // Sakura end - reduce entity tracker player updates
+         }
+ 
+         @Override

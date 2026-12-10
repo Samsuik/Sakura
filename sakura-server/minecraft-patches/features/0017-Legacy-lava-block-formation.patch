@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Sat, 2 Dec 2023 15:14:15 +0000
+Subject: [PATCH] Legacy lava block formation
+
+
+diff --git a/net/minecraft/world/level/block/LiquidBlock.java b/net/minecraft/world/level/block/LiquidBlock.java
+index 67d4aeb2a549327ce408b4d24df1ef2df2835bec..a89bd9eda254e7c26253a3468e5d4b73ddc910e3 100644
+--- a/net/minecraft/world/level/block/LiquidBlock.java
++++ b/net/minecraft/world/level/block/LiquidBlock.java
+@@ -230,7 +230,14 @@ public class LiquidBlock extends Block implements BucketPickup {
+                     // Sakura start - configure server mechanics
+                     final FluidState fluidState = state.getFluidState();
+                     final Block convertToBlock = fluidState.isSource() ? Blocks.OBSIDIAN : Blocks.COBBLESTONE;
+-                    final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget = level.localConfig().at(pos).mechanicsTarget;
++                    // Sakura start - legacy lava block formation
++                    final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget;
++                    if (level.sakuraConfig().environment.blockGeneration.legacyBlockFormation) {
++                        mechanicsTarget = me.samsuik.sakura.mechanics.MinecraftMechanicsTarget.legacy();
++                    } else {
++                        mechanicsTarget = level.localConfig().at(pos).mechanicsTarget;
++                    }
++                    // Sakura end - legacy lava block formation
+                     if (convertToBlock == Blocks.COBBLESTONE && !me.samsuik.sakura.mechanics.BlockFormation.canLiquidFormBlock(level, pos, fluidState, mechanicsTarget)) {
+                         return true;
+                     }
+diff --git a/net/minecraft/world/level/material/LavaFluid.java b/net/minecraft/world/level/material/LavaFluid.java
+index 243cbb6cdd27870ed9c0cce30f3fbc16498cd914..ad0d1a2d6acd580c5d9f3806fa4bc4061dc2f208 100644
+--- a/net/minecraft/world/level/material/LavaFluid.java
++++ b/net/minecraft/world/level/material/LavaFluid.java
+@@ -165,9 +165,16 @@ public class LavaFluid extends FlowingFluid {
+ 
+     @Override
+     public boolean canBeReplacedWith(final FluidState state, final BlockGetter level, final BlockPos pos, final FluidState other, final Direction direction) {
+-        // Sakura start - configure server mechanics
+-        if (level instanceof ServerLevel serverLevel && serverLevel.localConfig().at(pos).mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_13)) {
+-            return false;
++        // Sakura start - configure server mechanics & legacy lava block formation
++        if (level instanceof ServerLevel serverLevel) {
++            if (serverLevel.localConfig().at(pos).mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_13)) {
++                return false;
++            }
++
++            if (serverLevel.sakuraConfig().environment.blockGeneration.legacyBlockFormation) {
++                return false;
++            }
++            // Sakura end - legacy lava block formation
+         }
+         // Sakura end - configure server mechanics
+         return state.getHeight(level, pos) >= 0.44444445F && other.is(FluidTags.WATER);
+diff --git a/net/minecraft/world/level/material/WaterFluid.java b/net/minecraft/world/level/material/WaterFluid.java
+index 44e84fa7094f25467dde0c5ecf200b6bafa73a07..28a3882346a6b7adaea4c37102f59a043fb645a2 100644
+--- a/net/minecraft/world/level/material/WaterFluid.java
++++ b/net/minecraft/world/level/material/WaterFluid.java
+@@ -85,10 +85,18 @@ public class WaterFluid extends FlowingFluid {
+ 
+     @Override
+     public boolean canBeReplacedWith(final FluidState state, final BlockGetter level, final BlockPos pos, final FluidState other, final Direction direction) {
+-        // Sakura start - configure server mechanics
+-        final boolean canReplace = direction == Direction.DOWN
+-            || level instanceof ServerLevel serverLevel
+-            && serverLevel.localConfig().at(pos).mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_13);
++        // Sakura start - configure server mechanics & legacy lava block formation
++        boolean canReplace = false;
++        if (direction == Direction.DOWN) {
++            canReplace = true;
++        } else if (level instanceof ServerLevel serverLevel) {
++            if (serverLevel.localConfig().at(pos).mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_13)) {
++                canReplace = true;
++            } else if (serverLevel.sakuraConfig().environment.blockGeneration.legacyBlockFormation) {
++                canReplace = true;
++            }
++        }
++        // Sakura end - legacy lava block formation
+         // Before 1.13 lava could replace water
+         return canReplace && !other.is(FluidTags.WATER);
+         // Sakura end - configure server mechanics

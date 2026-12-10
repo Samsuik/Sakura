@@ -1,0 +1,1185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Fri, 8 May 2026 21:08:36 +0100
+Subject: [PATCH] Optimise cannon entities
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 86cf7bd1d56210b1fdf09a23121020210b571af7..8fad11eb75c2583d9de99021626171d8dcbda64b 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -66,6 +66,18 @@ public final class ChunkEntitySlices {
+         this.isTransient = value;
+     }
+ 
++    // Sakura start - optimise cannon entities
++    public void addEntityToSections(final Entity entity) {
++        final int sectionIndex = entity.moonrise$getSectionY() - this.minSection;
++        this.allEntities.addEntity(entity, sectionIndex);
++    }
++
++    public void removeEntityFromSections(final Entity entity) {
++        final int sectionIndex = entity.moonrise$getSectionY() - this.minSection;
++        this.allEntities.removeEntity(entity, sectionIndex);
++    }
++    // Sakura end - optimise cannon entities
++
+     public ChunkEntitySlices(final Level world, final int chunkX, final int chunkZ, final FullChunkStatus status,
+                              final ChunkData chunkData, final int minSection, final int maxSection) { // inclusive, inclusive
+         this.minSection = minSection;
+diff --git a/me/samsuik/sakura/entity/EntityState.java b/me/samsuik/sakura/entity/EntityState.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c471afd0d7d28751de2dc61280f00e722a43943d
+--- /dev/null
++++ b/me/samsuik/sakura/entity/EntityState.java
+@@ -0,0 +1,75 @@
++package me.samsuik.sakura.entity;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.phys.AABB;
++import net.minecraft.world.phys.Vec3;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.Optional;
++
++@NullMarked
++public record EntityState(
++    Vec3 oldPosition,
++    Vec3 position,
++    Vec3 movement,
++    AABB bb,
++    Vec3 stuckSpeed,
++    Optional<BlockPos> supportingPos,
++    boolean onGround,
++    double fallDistance
++) {
++    public static EntityState unknown() {
++        return new EntityState(
++            Vec3.ZERO,
++            Vec3.ZERO,
++            Vec3.ZERO,
++            new AABB(Vec3.ZERO, Vec3.ZERO),
++            Vec3.ZERO,
++            Optional.empty(),
++            false,
++            0.0f
++        );
++    }
++
++    public static EntityState of(final Entity entity) {
++        return new EntityState(
++            entity.oldPosition(),
++            entity.position(),
++            entity.getDeltaMovement(),
++            entity.getBoundingBox(),
++            entity.stuckSpeedMultiplier,
++            entity.mainSupportingBlockPos,
++            entity.onGround(),
++            entity.fallDistance
++        );
++    }
++
++    public void apply(final Entity entity) {
++        entity.setOldPosAndRot(this.oldPosition, 0.0f, 0.0f);
++        entity.setPos(this.position);
++        entity.setDeltaMovement(this.movement);
++        entity.setBoundingBox(this.bb);
++        entity.makeStuckInBlock(Blocks.AIR.defaultBlockState(), this.stuckSpeed);
++        entity.onGround = this.onGround;
++        entity.mainSupportingBlockPos = this.supportingPos;
++        entity.fallDistance = this.fallDistance;
++    }
++
++    public boolean isInSimilarState(final EntityState state) {
++        return this.comparePositionAndMotion(state, false)
++            && this.compareFallDistance(state);
++    }
++
++    public boolean comparePositionAndMotion(final EntityState state, final boolean strict) {
++        return this.position.equals(state.position())
++            && this.movement.equals(state.movement())
++            && (!strict || this.bb.equals(state.bb()));
++    }
++
++    public boolean compareFallDistance(final EntityState state) {
++        return this.fallDistance == state.fallDistance()
++            || this.fallDistance <= 2.5 && state.fallDistance() <= 2.5;
++    }
++}
+diff --git a/me/samsuik/sakura/entity/LinkedControllers.java b/me/samsuik/sakura/entity/LinkedControllers.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae8002711cad0b4f6cda24e5de37ae14690ec3f5
+--- /dev/null
++++ b/me/samsuik/sakura/entity/LinkedControllers.java
+@@ -0,0 +1,88 @@
++package me.samsuik.sakura.entity;
++
++import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
++import it.unimi.dsi.fastutil.objects.ObjectArrayList;
++import me.samsuik.sakura.entity.data.PersistentEntityData;
++import org.jspecify.annotations.NullMarked;
++import org.jspecify.annotations.Nullable;
++
++import java.util.Comparator;
++import java.util.List;
++
++@NullMarked
++public final class LinkedControllers {
++    private static final Comparator<SakuraEntityController> BY_TICK_ORDER = Comparator.comparingInt(
++        controller -> controller.entity.sakura$getTickOrder()
++    );
++
++    private final List<SakuraEntityController> linked = new ObjectArrayList<>();
++    private final LongOpenHashSet linkedSpawnPositions;
++
++    public LinkedControllers(final SakuraEntityController controller) {
++        this.linked.add(controller);
++        this.linkedSpawnPositions = new LongOpenHashSet();
++    }
++
++    private LinkedControllers(final List<SakuraEntityController> controllers, final LongOpenHashSet linkedSpawnPositions) {
++        this.linked.addAll(controllers);
++        this.linkedSpawnPositions = linkedSpawnPositions;
++    }
++
++    public SakuraEntityController getHead() {
++        return this.linked.getFirst();
++    }
++
++    public int count() {
++        return this.linked.size();
++    }
++
++    public void link(final SakuraEntityController controller, final LinkedControllers links) {
++        this.linked.addAll(links.linked);
++        this.linked.sort(BY_TICK_ORDER);
++        this.linkedSpawnPositions.add(controller.encodedSpawnPosition());
++        this.linkedSpawnPositions.addAll(links.linkedSpawnPositions);
++
++        links.linked.forEach(linkedController -> linkedController.updateLinks(this));
++    }
++
++    private int findClosestIndex(final int tickOrder) {
++        int low = 0;
++        int high = this.linked.size() - 1;
++
++        while (low <= high) {
++            final int mid = (low + high) >>> 1;
++            final int midId = this.linked.get(mid).entity.sakura$getTickOrder();
++
++            if (midId <= tickOrder) {
++                low = mid + 1;
++            } else {
++                high = mid - 1;
++            }
++        }
++
++        return high;
++    }
++
++    public @Nullable Controllers decouple(final int tickOrder) {
++        final int index = this.findClosestIndex(tickOrder);
++        if (index < 0 || index + 1 >= this.linked.size()) {
++            return null;
++        }
++
++        final List<SakuraEntityController> toDecouple = this.linked.subList(0, index + 1);
++        final List<SakuraEntityController> decoupledControllers = new ObjectArrayList<>(toDecouple);
++        toDecouple.clear();
++
++        final LinkedControllers decoupled = new LinkedControllers(decoupledControllers, this.linkedSpawnPositions);
++        decoupledControllers.forEach(linkedController -> linkedController.updateLinks(decoupled));
++
++        return new Controllers(decoupled, this);
++    }
++
++    public void save(final PersistentEntityData persistentEntityData) {
++        persistentEntityData.addLinkedPositions(this.linkedSpawnPositions);
++    }
++
++    public record Controllers(LinkedControllers oldest, LinkedControllers newest) {
++    }
++}
+diff --git a/me/samsuik/sakura/entity/SakuraEntity.java b/me/samsuik/sakura/entity/SakuraEntity.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..eee90a6eb36b6325dfc09e9feea4c984241ab2aa
+--- /dev/null
++++ b/me/samsuik/sakura/entity/SakuraEntity.java
+@@ -0,0 +1,34 @@
++package me.samsuik.sakura.entity;
++
++import net.minecraft.world.entity.Entity;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface SakuraEntity {
++    SakuraEntityController getSakuraEntityController();
++
++    default Entity asEntity() {
++        return (Entity) this;
++    }
++
++    default boolean canLink(final Entity otherEntity, final int tickDifference) {
++        return true;
++    }
++
++    default boolean samePropertiesAndState(final SakuraEntity otherSakuraEntity, final int tickDifference) {
++        final SakuraEntityController otherController = otherSakuraEntity.getSakuraEntityController();
++        return this.sameProperties(otherSakuraEntity.asEntity(), tickDifference)
++            && this.isInSimilarState(otherController.getPreTickState());
++    }
++
++    default boolean isInSimilarState(final EntityState state) {
++        final SakuraEntityController controller = this.getSakuraEntityController();
++        return controller.getPreTickState().isInSimilarState(state);
++    }
++
++    default boolean sameProperties(final Entity otherEntity, final int tickDifference) {
++        return true;
++    }
++
++    default void catchupOnTicks(final int ticks) {}
++}
+diff --git a/me/samsuik/sakura/entity/SakuraEntityController.java b/me/samsuik/sakura/entity/SakuraEntityController.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e275c5fed4d0875a472fc3f353a1bbfdca7f75e
+--- /dev/null
++++ b/me/samsuik/sakura/entity/SakuraEntityController.java
+@@ -0,0 +1,217 @@
++package me.samsuik.sakura.entity;
++
++import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices;
++import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
++import me.samsuik.sakura.entity.data.EntityData;
++import me.samsuik.sakura.entity.data.PersistentEntityData;
++import me.samsuik.sakura.entity.merge.MergeLevel;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EntityTypes;
++import net.minecraft.world.level.Level;
++import org.jspecify.annotations.NullMarked;
++import org.jspecify.annotations.Nullable;
++
++@NullMarked
++public final class SakuraEntityController {
++    public final SakuraEntity sakuraEntity;
++    public final Entity entity;
++    private final SakuraEntityManager manager;
++    private int sleepTimer = 0;
++    private LinkedControllers links = new LinkedControllers(this);
++    private @Nullable EntityData entityData;
++    private EntityState entityState = EntityState.unknown();
++    private long blockStateRevision;
++    private boolean triedLinkingOnSpawn;
++
++    public SakuraEntityController(final SakuraEntity sakuraEntity, final SakuraEntityManager manager) {
++        this.sakuraEntity = sakuraEntity;
++        this.entity = sakuraEntity.asEntity();
++        this.manager = manager;
++    }
++
++    public long encodedSpawnPosition() {
++        final EntityData entityData = this.entityData;
++        if (entityData == null) {
++            return Long.MIN_VALUE;
++        }
++        return entityData.spawnPosition().encodedPosition();
++    }
++
++    public LinkedControllers getLinks() {
++        return this.links;
++    }
++
++    public void updateLinks(final LinkedControllers newLinks) {
++        this.links = newLinks;
++    }
++
++    public EntityState getPreTickState() {
++        return this.entityState;
++    }
++
++    public void restoreEntityState() {
++        this.entityState.apply(this.entity);
++    }
++
++    public void storeEntityState() {
++        this.entityState = EntityState.of(this.entity);
++    }
++
++    public boolean haveBlocksChangedSinceTicking(final Level level) {
++        return this.blockStateRevision != level.getBlockStateRevisionCount();
++    }
++
++    public void tickEntity() {
++        final SakuraEntity sakuraEntity = this.sakuraEntity;
++        final Entity entity = this.entity;
++
++        this.manager.updateTickingStatus(this.links, true);
++
++        if (this.isSleeping()) {
++            this.sleepTimer++;
++            return;
++        }
++
++        final SakuraEntityManager manager = this.manager;
++        final Level level = entity.level();
++
++        if (this.entityData == null) {
++            this.entityData = manager.getEntityData(entity);
++        }
++
++        this.blockStateRevision = level.getBlockStateRevisionCount();
++        this.storeEntityState();
++
++        if (!manager.tryLinkEntities(this, entity, sakuraEntity, this.entityState, this.entityData)) {
++            entity.tick();
++            entity.postTick();
++
++            if (entity.isRemoved() || this.haveBlocksChangedSinceTicking(level)) {
++                manager.decoupleTickingEntities(entity);
++            }
++        }
++
++        this.sleepTimer++;
++    }
++
++    public void removeEntity() {
++        final SakuraEntityManager manager = this.manager;
++        final EntityData entityData = this.entityData;
++
++        if (entityData != null && entityData.mergeLevel() == MergeLevel.SPAWN) {
++            final PersistentEntityData persistentEntityData = new PersistentEntityData();
++            this.links.save(persistentEntityData);
++            manager.saveEntityData(entityData, persistentEntityData);
++        }
++
++        manager.decouple(this);
++    }
++
++    public boolean canLinkOnSpawn(final SakuraEntity otherSakuraEntity) {
++        final Entity entity = this.entity;
++        if (entity.tickCount < 2 || entity.tickCount != otherSakuraEntity.asEntity().tickCount) {
++            return false;
++        }
++
++        final EntityData entityData = this.entityData;
++        if (entityData == null
++            || !entityData.hasSavedBefore()
++            || !this.canTryToLinkOnSpawn()
++            || entityData.randomChanceToSpawn()) {
++            return false;
++        }
++
++        final boolean isFallingBlock = entity.getType() == EntityTypes.FALLING_BLOCK;
++        return entityData.hasLinkedInThePast(otherSakuraEntity, isFallingBlock ? 100 : 0);
++    }
++
++    public boolean canLinkWith(
++        final SakuraEntity sakuraEntity,
++        final SakuraEntity otherSakuraEntity,
++        final SakuraEntityController otherController
++    ) {
++        final Entity otherEntity = otherSakuraEntity.asEntity();
++        final Entity entity = this.entity;
++
++        if (entity.getType() != otherEntity.getType()
++            || !entity.isAlive()
++            || !otherEntity.isAlive()
++            || otherEntity.sakura$getTickOrder() >= entity.sakura$getTickOrder()) {
++            return false;
++        }
++
++        return sakuraEntity.canLink(otherController.links.getHead().entity, 1);
++    }
++
++    public boolean canTryToLinkOnSpawn() {
++        final boolean triedLinkingOnSpawn = this.triedLinkingOnSpawn;
++        this.triedLinkingOnSpawn = true;
++        return !triedLinkingOnSpawn;
++    }
++
++    public void linkWith(final SakuraEntityController otherController) {
++        otherController.getLinks().link(this, this.getLinks());
++        this.setSleeping(true);
++    }
++
++    public void decouple(final int tickOrder) {
++        final LinkedControllers.Controllers decoupled = this.links.decouple(tickOrder);
++        if (decoupled != null) {
++            final SakuraEntityController oldestHead = decoupled.oldest().getHead();
++            final SakuraEntityController decoupledHead = decoupled.newest().getHead();
++
++            decoupledHead.entityState = oldestHead.getPreTickState();
++            decoupledHead.restoreEntityState();
++
++            // Update the entity position then wake up the entity
++            decoupledHead.entity.levelCallback.onMove();
++            decoupledHead.setSleeping(false);
++        }
++    }
++
++    public boolean isFullyAwake() {
++        return this.sleepTimer > 0;
++    }
++
++    public boolean isSleeping() {
++        return this.sleepTimer < 0;
++    }
++
++    public int sleepTicks() {
++        return this.isSleeping() ? this.sleepTimer - Integer.MIN_VALUE : 0;
++    }
++
++    public void setSleeping(final boolean sleeping) {
++        if (this.isSleeping() == sleeping) {
++            return;
++        }
++
++        final Entity entity = this.entity;
++        if (sleeping) {
++            this.sleepTimer = Integer.MIN_VALUE;
++        } else {
++            final int ticksToCatchupOn = this.sleepTimer - Integer.MIN_VALUE;
++            this.sakuraEntity.catchupOnTicks(ticksToCatchupOn);
++            this.sleepTimer = 0;
++        }
++
++        // It's not safe to wake up an entity that has already been removed
++        if (entity.isRemoved() || entity.moonrise$getSectionY() == Integer.MIN_VALUE) {
++            return;
++        }
++
++        final ServerLevel level = entity.level().getMinecraftWorld();
++        final EntityLookup lookup = level.moonrise$getEntityLookup();
++        final ChunkEntitySlices slices = lookup.getOrCreateChunk(entity.moonrise$getSectionX(), entity.moonrise$getSectionZ());
++
++        // Remove sleeping entities from the chunk map and add them back when woken up
++        if (sleeping) {
++            slices.removeEntityFromSections(entity);
++            level.chunkSource.removeEntity(entity);
++        } else {
++            slices.addEntityToSections(entity);
++            level.chunkSource.addEntity(entity);
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/entity/SakuraEntityManager.java b/me/samsuik/sakura/entity/SakuraEntityManager.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..921d421a91f5c71bc5cd965727d69663e2c2cf15
+--- /dev/null
++++ b/me/samsuik/sakura/entity/SakuraEntityManager.java
+@@ -0,0 +1,151 @@
++package me.samsuik.sakura.entity;
++
++import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
++import me.samsuik.sakura.configuration.local.CachedLocalConfiguration;
++import me.samsuik.sakura.entity.data.EntityData;
++import me.samsuik.sakura.entity.data.EntitySpawnPosition;
++import me.samsuik.sakura.entity.data.PersistentEntityData;
++import me.samsuik.sakura.entity.merge.MergeLevel;
++import me.samsuik.sakura.utils.SimpleHashTable;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.entity.Entity;
++import org.jspecify.annotations.NullMarked;
++import org.jspecify.annotations.Nullable;
++
++import java.util.Map;
++
++@NullMarked
++public final class SakuraEntityManager {
++    private final SimpleHashTable<BlockPos, SakuraEntity> tickedEntityPositions = new SimpleHashTable<>(128);
++    private @Nullable SakuraEntity lastEntityToTick;
++    private final ReferenceOpenHashSet<LinkedControllers> activelyTicking = new ReferenceOpenHashSet<>();
++    private final Map<EntitySpawnPosition, PersistentEntityData> entityData = new Object2ObjectOpenHashMap<>();
++
++    public SakuraEntityController createController(final SakuraEntity sakuraEntity) {
++        return new SakuraEntityController(sakuraEntity, this);
++    }
++
++    public EntityData getEntityData(final Entity entity) {
++        final EntitySpawnPosition spawnPosition = EntitySpawnPosition.from(entity);
++        final PersistentEntityData persistentEntityData = this.entityData.computeIfAbsent(spawnPosition,
++            _ -> new PersistentEntityData());
++
++        final BlockPos blockPos = entity.blockPosition();
++        final CachedLocalConfiguration localConfig = entity.level().localConfig().at(blockPos);
++
++        return new EntityData(spawnPosition, localConfig.mergeLevel, persistentEntityData);
++    }
++
++    public void saveEntityData(final EntityData entityData, final PersistentEntityData persistentEntityData) {
++        final EntitySpawnPosition entitySpawnPosition = entityData.spawnPosition();
++        final PersistentEntityData savedPersistentEntityData = this.entityData.get(entitySpawnPosition);
++
++        if (savedPersistentEntityData != null) {
++            savedPersistentEntityData.load(persistentEntityData);
++        } else {
++            this.entityData.put(entitySpawnPosition, persistentEntityData);
++        }
++    }
++
++    public boolean tryLinkEntities(
++        final SakuraEntityController controller,
++        final Entity entity,
++        final SakuraEntity sakuraEntity,
++        final EntityState currentState,
++        final EntityData entityData
++    ) {
++        final MergeLevel mergeLevel = entityData.mergeLevel();
++        final SakuraEntity otherSakuraEntity = this.getEntityToLinkWith(
++            entity, sakuraEntity, controller, currentState, mergeLevel
++        );
++
++        if (otherSakuraEntity != null) {
++            final SakuraEntityController otherController = otherSakuraEntity.getSakuraEntityController();
++            if (controller.canLinkWith(sakuraEntity, otherSakuraEntity, otherController)) {
++                controller.linkWith(otherController);
++                return true;
++            }
++        }
++
++        this.lastEntityToTick = sakuraEntity;
++        return false;
++    }
++
++    public @Nullable SakuraEntity getEntityToLinkWith(
++        final Entity entity,
++        final SakuraEntity sakuraEntity,
++        final SakuraEntityController controller,
++        final EntityState currentState,
++        final MergeLevel mergeLevel
++    ) {
++        if (mergeLevel == MergeLevel.NONE) {
++            return null;
++        }
++
++        final SakuraEntity lastSakuraEntity = this.lastEntityToTick;
++        if (lastSakuraEntity != null
++            && mergeLevel == MergeLevel.SPAWN
++            && controller.canLinkOnSpawn(lastSakuraEntity)
++            && sakuraEntity.sameProperties(lastSakuraEntity.asEntity(), 1)
++            && lastSakuraEntity.getSakuraEntityController().isFullyAwake()) {
++            return lastSakuraEntity;
++        }
++
++        SakuraEntity linkWithEntity = null;
++        if (lastSakuraEntity != null
++            && sakuraEntity.sameProperties(lastSakuraEntity.asEntity(), 1)
++            && lastSakuraEntity.isInSimilarState(currentState)) {
++            linkWithEntity = lastSakuraEntity;
++        }
++
++        if (mergeLevel == MergeLevel.LENIENT || mergeLevel == MergeLevel.SPAWN) {
++            final SakuraEntity entityWithSamePos = this.tickedEntityPositions.put(entity.blockPosition(), sakuraEntity);
++            if (linkWithEntity == null && entityWithSamePos != null && entityWithSamePos.isInSimilarState(currentState)) {
++                linkWithEntity = entityWithSamePos;
++            }
++        }
++
++        return linkWithEntity;
++    }
++
++    public void tick(final long gameTime) {
++        this.activelyTicking.clear();
++        this.lastEntityToTick = null;
++        this.tickedEntityPositions.clear();
++
++        if (gameTime % 20 == 0) {
++            this.entityData.values().removeIf(data -> data.expire(20));
++        }
++    }
++
++    public void decouple(final SakuraEntityController controller) {
++        controller.decouple(controller.entity.sakura$getTickOrder());
++        this.invalidate();
++    }
++
++    public void decoupleTickingEntities(final Entity entity) {
++        final int tickOrder = entity.sakura$getTickOrder();
++        for (final LinkedControllers linkedControllers : this.activelyTicking) {
++            linkedControllers.getHead().decouple(tickOrder);
++        }
++
++        this.activelyTicking.clear();
++        this.invalidate();
++    }
++
++    private void invalidate() {
++        if (this.lastEntityToTick != null) {
++            this.lastEntityToTick = null;
++            this.tickedEntityPositions.clear();
++        }
++    }
++
++    public void updateTickingStatus(final LinkedControllers controllers, final boolean ticking) {
++        if (ticking) {
++            this.activelyTicking.add(controllers);
++        } else {
++            this.activelyTicking.remove(controllers);
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/entity/data/EntityData.java b/me/samsuik/sakura/entity/data/EntityData.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..15a4b66874a5ca78f4aa6b6f878dd01ed8a8713e
+--- /dev/null
++++ b/me/samsuik/sakura/entity/data/EntityData.java
+@@ -0,0 +1,33 @@
++package me.samsuik.sakura.entity.data;
++
++import me.samsuik.sakura.entity.SakuraEntity;
++import me.samsuik.sakura.entity.merge.MergeLevel;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.Random;
++
++@NullMarked
++public record EntityData(EntitySpawnPosition spawnPosition, MergeLevel mergeLevel, PersistentEntityData persistentEntityData) {
++    private static final Random RANDOM = new Random();
++
++    public boolean randomChanceToSpawn() {
++        return RANDOM.nextDouble() > this.persistentEntityData.chanceToSpawnEntity();
++    }
++
++    public boolean hasLinkedInThePast(final SakuraEntity otherEntity, final int ticksPast) {
++        return this.persistentEntityData.haveTicksPast(ticksPast)
++            && this.hasLinkedBefore(otherEntity);
++    }
++
++    public boolean hasLinkedBefore(final SakuraEntity sakuraEntity) {
++        return this.hasLinkedBefore(sakuraEntity.getSakuraEntityController().encodedSpawnPosition());
++    }
++
++    public boolean hasLinkedBefore(final long position) {
++        return this.persistentEntityData.linkedPositions.contains(position);
++    }
++
++    public boolean hasSavedBefore() {
++        return !this.persistentEntityData.linkedPositions.isEmpty();
++    }
++}
+diff --git a/me/samsuik/sakura/entity/data/EntitySpawnPosition.java b/me/samsuik/sakura/entity/data/EntitySpawnPosition.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..7dc14ce6c4ac53183657492c28f0b388a2ceb222
+--- /dev/null
++++ b/me/samsuik/sakura/entity/data/EntitySpawnPosition.java
+@@ -0,0 +1,12 @@
++package me.samsuik.sakura.entity.data;
++
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.entity.EntityType;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public record EntitySpawnPosition(EntityType<?> type, long encodedPosition) {
++    public static EntitySpawnPosition from(final Entity entity) {
++        return new EntitySpawnPosition(entity.getType(), entity.blockPosition().asLong());
++    }
++}
+diff --git a/me/samsuik/sakura/entity/data/PersistentEntityData.java b/me/samsuik/sakura/entity/data/PersistentEntityData.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..958f9ae679b4ce9de6e5dfe6dbf01dda337dc823
+--- /dev/null
++++ b/me/samsuik/sakura/entity/data/PersistentEntityData.java
+@@ -0,0 +1,40 @@
++package me.samsuik.sakura.entity.data;
++
++import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public final class PersistentEntityData {
++    public final LongOpenHashSet linkedPositions = new LongOpenHashSet();
++    private long totalTicksPast;
++    private int ticksSinceLastAccess;
++
++    public double chanceToSpawnEntity() {
++        final double minutePercentile = this.totalTicksPast / 1200.0;
++        return 0.95 + Math.min(minutePercentile / 20.0, 0.05);
++    }
++
++    public boolean haveTicksPast(final int ticksPast) {
++        return this.totalTicksPast >= ticksPast;
++    }
++
++    public void addLinkedPositions(final LongOpenHashSet linkedPositions) {
++        this.linkedPositions.addAll(linkedPositions);
++    }
++
++    public void load(final PersistentEntityData persistentEntityData) {
++        if (this.totalTicksPast >= 100) {
++            this.linkedPositions.retainAll(persistentEntityData.linkedPositions);
++        } else {
++            this.linkedPositions.addAll(persistentEntityData.linkedPositions);
++        }
++
++        this.ticksSinceLastAccess = 0;
++    }
++
++    public boolean expire(final int ticksPast) {
++        this.totalTicksPast += ticksPast;
++        this.ticksSinceLastAccess += ticksPast;
++        return this.ticksSinceLastAccess >= 200;
++    }
++}
+diff --git a/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java b/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java
+index c3060d4602a062b4d1713bfb9def2686c4b7a4c7..72c00ba66881539cfec183deec9f37bf63e92ac9 100644
+--- a/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java
++++ b/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java
+@@ -8,5 +8,6 @@ import org.jspecify.annotations.NullMarked;
+ @NullMarked
+ public final class ScheduleSakuraTasks {
+     public static void schedule(final LevelTickScheduler scheduler) {
++        scheduler.endless((tick, level) -> level.sakuraEntityManager.tick(tick), 0);
+     }
+ }
+diff --git a/me/samsuik/sakura/utils/SimpleHashTable.java b/me/samsuik/sakura/utils/SimpleHashTable.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..350c9910db7c6232ec74d28a66cf364ec46f061f
+--- /dev/null
++++ b/me/samsuik/sakura/utils/SimpleHashTable.java
+@@ -0,0 +1,47 @@
++package me.samsuik.sakura.utils;
++
++import it.unimi.dsi.fastutil.HashCommon;
++import org.jspecify.annotations.NullMarked;
++import org.jspecify.annotations.Nullable;
++
++import java.util.Arrays;
++
++@SuppressWarnings("unchecked")
++@NullMarked
++public final class SimpleHashTable<K, V> {
++    private final @Nullable V[] table;
++    private final int mask;
++
++    public SimpleHashTable(final int expectedSize) {
++        if (expectedSize < 0) {
++            throw new IllegalArgumentException("Table size cannot be negative");
++        } else {
++            final int size = HashCommon.nextPowerOfTwo(expectedSize - 1);
++            this.table = (V[]) new Object[size];
++            this.mask = (size - 1);
++        }
++    }
++
++    private int index(final K key) {
++        return key.hashCode() & this.mask;
++    }
++
++    public @Nullable V get(final K key) {
++        return this.table[this.index(key)];
++    }
++
++    public @Nullable V put(final K key, final @Nullable V value) {
++        final int index = this.index(key);
++        final V present = this.table[index];
++        this.table[index] = value;
++        return present;
++    }
++
++    public @Nullable V remove(final K key) {
++        return this.put(key, null);
++    }
++
++    public void clear() {
++        Arrays.fill(this.table, null);
++    }
++}
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 216690732efce08c57e999a8501624e66d5c873e..243af1b25c2720cdf2d70183dbeb6f10bbac6257 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1425,10 +1425,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         profiler.incrementCounter("tickNonPassenger");
+         entity.commonTick();
+         final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity); // Paper - EAR 2
+-        if (isActive) { // Paper - EAR 2
+-        entity.tick();
+-        entity.postTick(); // CraftBukkit
+-        } else {entity.inactiveTick();} // Paper - EAR 2
++        // Sakura start - optimise cannon entities
++        // Hopefully this diff doesn't cause too many issues when updating.
++        if (entity instanceof final me.samsuik.sakura.entity.SakuraEntity sakuraEntity) {
++            sakuraEntity.getSakuraEntityController().tickEntity();
++        } else {
++            if (isActive) { // Paper - EAR 2
++                entity.tick();
++                entity.postTick(); // CraftBukkit
++            } else {entity.inactiveTick();} // Paper - EAR 2
++        }
++        // Sakura end - optimise cannon entities
+         profiler.pop();
+ 
+         for (Entity passenger : entity.getPassengers()) {
+@@ -2036,6 +2043,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         Vec3 center = new Vec3(x, y, z);
+         ServerExplosion explosion = new ServerExplosion(this, source, damageSource, damageCalculator, center, r, fire, blockInteraction);
+         if (configurator != null) configurator.accept(explosion); // Paper - Allow explosions to damage source
++        // Sakura start - optimise cannon entities
++        if (source != null) {
++            this.sakuraEntityManager.decoupleTickingEntities(source);
++        }
++        // Sakura end - optimise cannon entities
+         int blockCount = explosion.explode();
+         // CraftBukkit start
+         if (explosion.wasCanceled) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 4e1ccc5cc57385a132d3fcd5e95d241b5c766b87..70fe89e10c86ad6fb63347dfda65d9eb977869da 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -552,6 +552,26 @@ public abstract class Entity
+     public boolean pushedByFluid = true; // Sakura - entity pushed by fluid api
+     public boolean cannonEntity = false; // Sakura - add cannon entity field
+     public void sakura$addedToWorld() {} // Sakura - added to world helper method
++    // Sakura start - optimise cannon entities
++    private static final AtomicInteger TICKING_ORDER_COUNTER = new AtomicInteger();
++    private int tickingOrder = -1;
++
++    public void sakura$updateTickOrder() {
++        this.tickingOrder = TICKING_ORDER_COUNTER.getAndIncrement();
++    }
++
++    public int sakura$getTickOrder() {
++        return this.tickingOrder;
++    }
++
++    public Vec3 sakura$position() {
++        return this.position;
++    }
++
++    public Vec3 sakura$deltaMovement() {
++        return this.deltaMovement;
++    }
++    // Sakura end - optimise cannon entities
+ 
+     public Entity(final EntityType<?> type, final Level level) {
+         this.type = type;
+@@ -5402,6 +5422,12 @@ public abstract class Entity
+             this.stopRiding();
+         }
+ 
++        // Sakura start - optimise cannon entities
++        if (!alreadyRemoved && this instanceof final me.samsuik.sakura.entity.SakuraEntity sakuraEntity) {
++            sakuraEntity.getSakuraEntityController().removeEntity();
++        }
++        // Sakura end - optimise cannon entities
++
+         if (this.removalReason != Entity.RemovalReason.UNLOADED_TO_CHUNK) { this.getPassengers().forEach(Entity::stopRiding); } // Paper - rewrite chunk system
+         this.levelCallback.onRemove(reason);
+         this.onRemoval(reason);
+diff --git a/net/minecraft/world/entity/item/FallingBlockEntity.java b/net/minecraft/world/entity/item/FallingBlockEntity.java
+index 0e55f2695a76702787ecfe051f00aa3494bc3b72..897519f02d658d46ceaeb2979995d4e391ccf2db 100644
+--- a/net/minecraft/world/entity/item/FallingBlockEntity.java
++++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
+@@ -56,7 +56,7 @@ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class FallingBlockEntity extends Entity {
++public class FallingBlockEntity extends Entity implements me.samsuik.sakura.entity.SakuraEntity { // Sakura - optimise cannon entities
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final BlockState DEFAULT_BLOCK_STATE = Blocks.SAND.defaultBlockState();
+     private static final int DEFAULT_TIME = 0;
+@@ -125,11 +125,63 @@ public class FallingBlockEntity extends Entity {
+         }
+     }
+     // Sakura end - configure cannon mechanics
++    // Sakura start - optimise cannon entities
++    private final me.samsuik.sakura.entity.SakuraEntityController sakuraEntityController;
++
++    public final me.samsuik.sakura.entity.SakuraEntityController getSakuraEntityController() {
++        return this.sakuraEntityController;
++    }
++
++    private boolean canSolidifyInWater() {
++        return this.level().sakuraConfig().cannons.sand.concreteSolidifyInWater
++            && this.blockState.getBlock() instanceof ConcretePowderBlock;
++    }
++
++    @Override
++    public final boolean canLink(final Entity entity, final int tickDifference) {
++        if (!(entity instanceof final FallingBlockEntity otherFallingBlock)) {
++            return false;
++        }
++
++        if (this.heightParity != otherFallingBlock.heightParity) {
++            return false;
++        }
++
++        // It's only safe for regular falling block entities to merge into a concrete entity.
++        // The other way around will cause issues as concrete performs an additional ray cast.
++        final boolean otherEntityCanSolidify = otherFallingBlock.canSolidifyInWater();
++        return this.canSolidifyInWater() == otherEntityCanSolidify
++            || this.getId() > otherFallingBlock.getId() && otherEntityCanSolidify;
++    }
++
++    @Override
++    public final boolean sameProperties(final Entity otherEntity, final int tickDifference) {
++        return otherEntity instanceof final FallingBlockEntity otherFallingBlockEntity
++            && otherFallingBlockEntity.time == this.time + tickDifference
++            && otherFallingBlockEntity.blockState == this.blockState;
++    }
++
++    @Override
++    public final void catchupOnTicks(final int ticks) {
++        this.time += ticks;
++    }
++
++    @Override
++    public final Vec3 sakura$position() {
++        return this.sakuraEntityController.getLinks().getHead().entity.position();
++    }
++
++    @Override
++    public final Vec3 sakura$deltaMovement() {
++        return this.sakuraEntityController.getLinks().getHead().entity.getDeltaMovement();
++    }
++    // Sakura end - optimise cannon entities
+ 
+     public FallingBlockEntity(final EntityType<? extends FallingBlockEntity> type, final Level level) {
+         super(type, level);
+         this.dropItem = level.sakuraConfig().cannons.sand.dropItems; // Sakura - configure falling blocks dropping items
+         this.cannonEntity = true; // Sakura - add cannon entity field
++        this.sakuraEntityController = level.sakuraEntityManager.createController(this); // Sakura - optimise cannon entities
+     }
+ 
+     public FallingBlockEntity(final Level level, final double x, final double y, final double z, final BlockState blockState) {
+diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
+index 84ace81a2a913383e04a68d366f72d79afd71d08..54e6c1c9a4748e8e58cc2d778e005ec6233aef76 100644
+--- a/net/minecraft/world/entity/item/PrimedTnt.java
++++ b/net/minecraft/world/entity/item/PrimedTnt.java
+@@ -36,7 +36,7 @@ import org.bukkit.event.entity.EntityRemoveEvent;
+ import org.bukkit.event.entity.ExplosionPrimeEvent;
+ // CraftBukkit end
+ 
+-public class PrimedTnt extends Entity implements TraceableEntity {
++public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sakura.entity.SakuraEntity { // Sakura - optimise cannon entities
+     private static final EntityDataAccessor<Integer> DATA_FUSE_ID = SynchedEntityData.defineId(PrimedTnt.class, EntityDataSerializers.INT);
+     private static final EntityDataAccessor<BlockState> DATA_BLOCK_STATE_ID = SynchedEntityData.defineId(PrimedTnt.class, EntityDataSerializers.BLOCK_STATE);
+     public static final short DEFAULT_FUSE_TIME = 80;
+@@ -85,11 +85,49 @@ public class PrimedTnt extends Entity implements TraceableEntity {
+         }
+     }
+     // Sakura end - configure cannon mechanics
++    // Sakura start - optimise cannon entities
++    private final me.samsuik.sakura.entity.SakuraEntityController sakuraEntityController;
++
++    @Override
++    public final me.samsuik.sakura.entity.SakuraEntityController getSakuraEntityController() {
++        return this.sakuraEntityController;
++    }
++
++    @Override
++    public final boolean canLink(final Entity otherEntity, final int tickDifference) {
++        return otherEntity instanceof final PrimedTnt otherTnt
++            && otherTnt.getFuse() < this.getFuse() + tickDifference
++            && otherTnt.explosionPower == this.explosionPower
++            && otherTnt.isIncendiary == this.isIncendiary;
++    }
++
++    @Override
++    public final boolean sameProperties(final Entity otherEntity, final int tickDifference) {
++        return otherEntity instanceof final PrimedTnt otherTnt
++            && otherTnt.getFuse() == this.getFuse() - tickDifference;
++    }
++
++    @Override
++    public final void catchupOnTicks(final int ticks) {
++        this.setFuse(this.getFuse() - ticks);
++    }
++
++    @Override
++    public final net.minecraft.world.phys.Vec3 sakura$position() {
++        return this.sakuraEntityController.getLinks().getHead().entity.position();
++    }
++
++    @Override
++    public final net.minecraft.world.phys.Vec3 sakura$deltaMovement() {
++        return this.sakuraEntityController.getLinks().getHead().entity.getDeltaMovement();
++    }
++    // Sakura end - optimise cannon entities
+ 
+     public PrimedTnt(final EntityType<? extends PrimedTnt> type, final Level level) {
+         super(type, level);
+         this.blocksBuilding = true;
+         this.cannonEntity = true; // Sakura - add cannon entity field
++        this.sakuraEntityController = level.sakuraEntityManager.createController(this); // Sakura - optimise cannon entities
+     }
+ 
+     public PrimedTnt(final Level level, final double x, final double y, final double z, final @Nullable LivingEntity owner) {
+diff --git a/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java b/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
+index 8ea57279d65ecc216a8ec83fdfcece5d1e348400..9fed9ef523415b2e26c06d2717ffdf029b1433ef 100644
+--- a/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
++++ b/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
+@@ -18,15 +18,51 @@ import net.minecraft.world.phys.HitResult;
+ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
+ 
+-public abstract class AbstractHurtingProjectile extends Projectile {
++public abstract class AbstractHurtingProjectile extends Projectile implements me.samsuik.sakura.entity.SakuraEntity { // Sakura - optimise cannon entities
+     public static final double INITAL_ACCELERATION_POWER = 0.1;
+     public static final double DEFLECTION_SCALE = 0.5;
+     public double accelerationPower = 0.1;
+     public float bukkitYield = 1; // CraftBukkit
+     public boolean isIncendiary = true; // CraftBukkit
+ 
++    // Sakura start - optimise cannon entities
++    private final me.samsuik.sakura.entity.SakuraEntityController sakuraEntityController;
++
++    public final me.samsuik.sakura.entity.SakuraEntityController getSakuraEntityController() {
++        return this.sakuraEntityController;
++    }
++
++    @Override
++    public boolean canLink(final Entity entity, final int tickDifference) {
++        return false;
++    }
++
++    @Override
++    public boolean deflect(
++        final net.minecraft.world.entity.projectile.ProjectileDeflection deflection,
++        final @Nullable Entity deflectingEntity,
++        final net.minecraft.world.entity.EntityReference<Entity> newOwner,
++        final boolean byAttack,
++        final Vec3 power
++    ) {
++        this.level().sakuraEntityManager.decouple(this.sakuraEntityController);
++        return super.deflect(deflection, deflectingEntity, newOwner, byAttack, power);
++    }
++
++    @Override
++    public final Vec3 sakura$position() {
++        return this.sakuraEntityController.getLinks().getHead().entity.position();
++    }
++
++    @Override
++    public final Vec3 sakura$deltaMovement() {
++        return this.sakuraEntityController.getLinks().getHead().entity.getDeltaMovement();
++    }
++    // Sakura end - optimise cannon entities
++
+     protected AbstractHurtingProjectile(final EntityType<? extends AbstractHurtingProjectile> type, final Level level) {
+         super(type, level);
++        this.sakuraEntityController = level.sakuraEntityManager.createController(this); // Sakura - optimise cannon entities
+     }
+ 
+     protected AbstractHurtingProjectile(
+diff --git a/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java b/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java
+index 09ddd5ba7732defdbce1f6e8c8874e6390fcbc4f..8bc611e6e384222ecf42be1b837b1e96862574b3 100644
+--- a/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java
++++ b/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java
+@@ -32,6 +32,13 @@ public abstract class AbstractWindCharge extends AbstractHurtingProjectile imple
+     );
+     public static final double JUMP_SCALE = 0.25;
+ 
++    // Sakura start - optimise cannon entities
++    @Override
++    public final boolean canLink(final Entity entity, final int tickDifference) {
++        return true;
++    }
++    // Sakura end - optimise cannon entities
++
+     public AbstractWindCharge(final EntityType<? extends AbstractWindCharge> type, final Level level) {
+         super(type, level);
+         this.accelerationPower = 0.0;
+diff --git a/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/WindCharge.java b/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/WindCharge.java
+index ce87c750d10cd173e95d8fbec71dfcd62c17a17c..8c3c4532e16d697b692d5e44a17bda1f3a376dc2 100644
+--- a/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/WindCharge.java
++++ b/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/WindCharge.java
+@@ -28,6 +28,13 @@ public class WindCharge extends AbstractWindCharge {
+     private static final float MIN_CAMERA_DISTANCE_SQUARED = Mth.square(3.5F);
+     private int noDeflectTicks = 5;
+ 
++    // Sakura start - optimise cannon entities
++    @Override
++    public final void catchupOnTicks(final int ticks) {
++        this.noDeflectTicks = Math.max(this.noDeflectTicks - ticks, 0);
++    }
++    // Sakura end - optimise cannon entities
++
+     public WindCharge(final EntityType<? extends AbstractWindCharge> type, final Level level) {
+         super(type, level);
+     }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 9606602c10b0fdbfe750ada9aa3d81db65e46bcf..1bfa39460fe3f89248553b0c7de6d6baad086eaa 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -836,6 +836,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     }
+     // Sakura end - implement state watchers and tick scheduler
+     public final me.samsuik.sakura.player.visibility.MinimalVisibility minimalVisibility = new me.samsuik.sakura.player.visibility.MinimalVisibility(); // Sakura - client visibility settings
++    public final me.samsuik.sakura.entity.SakuraEntityManager sakuraEntityManager = new me.samsuik.sakura.entity.SakuraEntityManager(); // Sakura - optimise cannon entities
+ 
+     protected Level(
+         final WritableLevelData levelData,
+diff --git a/net/minecraft/world/level/block/BasePressurePlateBlock.java b/net/minecraft/world/level/block/BasePressurePlateBlock.java
+index b9f0d343e0c9d67ad32481f151942a1f777b5deb..9055bb6ce158aa578466481f729735eb6893d533 100644
+--- a/net/minecraft/world/level/block/BasePressurePlateBlock.java
++++ b/net/minecraft/world/level/block/BasePressurePlateBlock.java
+@@ -168,6 +168,12 @@ public abstract class BasePressurePlateBlock extends Block {
+ 
+     protected abstract int getSignalStrength(Level level, BlockPos pos);
+ 
++    // Sakura start - optimise cannon entities
++    protected int sakura$getSignalStrength(final Level world, final BlockPos pos, final boolean entityInside) {
++        return this.getSignalStrength(world, pos);
++    }
++    // Sakura end - optimise cannon entities
++
+     protected abstract int getSignalForState(BlockState state);
+ 
+     protected abstract BlockState setSignalForState(BlockState state, int signal);
+diff --git a/net/minecraft/world/level/block/WeightedPressurePlateBlock.java b/net/minecraft/world/level/block/WeightedPressurePlateBlock.java
+index 47e5291925e1a7ee69d120b79651c71a856d15d5..8fe9d45d970aae1b97bbe34f24a31963963f6fe6 100644
+--- a/net/minecraft/world/level/block/WeightedPressurePlateBlock.java
++++ b/net/minecraft/world/level/block/WeightedPressurePlateBlock.java
+@@ -21,8 +21,15 @@ public class WeightedPressurePlateBlock extends BasePressurePlateBlock {
+         this.maxWeight = maxWeight;
+     }
+ 
++    // Sakura start - optimise cannon entities
+     @Override
+     protected int getSignalStrength(final Level level, final BlockPos pos) {
++        return this.sakura$getSignalStrength(level, pos, false);
++    }
++
++    @Override
++    protected final int sakura$getSignalStrength(final Level level, final BlockPos pos, final boolean entityInside) {
++        // Sakura end - optimise cannon entities
+         // CraftBukkit start
+         // int min = Math.min(getEntityCount(level, TOUCH_AABB.move(pos), Entity.class), this.maxWeight);
+         int count = 0;
+@@ -38,6 +45,12 @@ public class WeightedPressurePlateBlock extends BasePressurePlateBlock {
+ 
+             // We only want to block turning the plate on if all events are cancelled
+             if (!cancellable.isCancelled()) {
++                // Sakura start - optimise cannon entities
++                if (!entityInside && entity instanceof final me.samsuik.sakura.entity.SakuraEntity sakuraEntity) {
++                    count += sakuraEntity.getSakuraEntityController().getLinks().count();
++                    continue;
++                }
++                // Sakura end - optimise cannon entities
+                 count++;
+             }
+         }
+diff --git a/net/minecraft/world/level/entity/EntityTickList.java b/net/minecraft/world/level/entity/EntityTickList.java
+index a84e93c279df1ce749b3964293966b8dec7292cb..94bd9908f92d950eba692bdd9dbab0cc556c806a 100644
+--- a/net/minecraft/world/level/entity/EntityTickList.java
++++ b/net/minecraft/world/level/entity/EntityTickList.java
+@@ -17,7 +17,11 @@ public class EntityTickList {
+ 
+     public void add(final Entity entity) {
+         this.ensureActiveIsNotIterated();
+-        this.entities.add(entity); // Paper - rewrite chunk system
++        // Sakura start - optimise cannon entities
++        if (this.entities.add(entity)) { // Paper - rewrite chunk system
++            entity.sakura$updateTickOrder(); // Sakura - optimise cannon entities
++        }
++        // Sakura end - optimise cannon entities
+     }
+ 
+     public void remove(final Entity entity) {

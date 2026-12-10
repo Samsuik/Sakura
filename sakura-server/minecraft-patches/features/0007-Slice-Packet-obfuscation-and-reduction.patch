@@ -1,0 +1,216 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cryptite <cryptite@gmail.com>
+Date: Wed, 6 Oct 2021 11:03:01 -0500
+Subject: [PATCH] (Slice) Packet obfuscation and reduction
+
+Minecraft is overzealous about packet updates for Entities. In Loka's case, we want to reduce as many unnecessary
+packet updates as possible. This patch is likely to be updated over and over in terms of reducing packet sends.
+
+In summary, this patch creates the concept of a "foreignValue" of a packet's data. We treat packets in two ways:
+1) The packet sent to the player itself (the normal way). This always has all of the values as usual.
+2) The packet data as seen by any other (foreign) players.
+
+This patch adds the ability to set a "foreignValue" for an entity value so as to obfuscate data received by other players.
+The current packets modified/obfuscated are the following:
+
+    # This reduces the amount of health packet updates as well which is great for players in combat.
+
+    # Air level packets are sent PER-TICK, and as such a player with any change in air level will only spam themselves
+    # with packets instead of every single player within tracking distance
+
+diff --git a/net/minecraft/network/syncher/SynchedEntityData.java b/net/minecraft/network/syncher/SynchedEntityData.java
+index bdb4f9f5052fa5c919783b9cbe744c4c55cf9cae..27354aac209a55b46f830e6b0f349a018ea50970 100644
+--- a/net/minecraft/network/syncher/SynchedEntityData.java
++++ b/net/minecraft/network/syncher/SynchedEntityData.java
+@@ -20,6 +20,30 @@ public class SynchedEntityData {
+     private final SyncedDataHolder entity;
+     private final SynchedEntityData.DataItem<?>[] itemsById;
+     private boolean isDirty;
++    // Slice start - packet obfuscation and reduction
++    private boolean isForeignDirty;
++
++    public final boolean isForeignDirty() {
++        return this.isForeignDirty;
++    }
++
++    @Nullable
++    public final List<SynchedEntityData.DataValue<?>> packForeignDirty(final List<DataValue<?>> packedValues) {
++        List<SynchedEntityData.DataValue<?>> list = null;
++        for (final DataValue<?> dataItem : packedValues) {
++            final DataItem<?> item = this.itemsById[dataItem.id()];
++            if (item.isDirty(true)) {
++                item.setForeignDirty(false);
++                if (list == null) {
++                    list = new ArrayList<>();
++                }
++                list.add(item.copy(true));
++            }
++        }
++        this.isForeignDirty = false;
++        return list;
++    }
++    // Slice end - packet obfuscation and reduction
+ 
+     private SynchedEntityData(final SyncedDataHolder entity, final SynchedEntityData.DataItem<?>[] itemsById) {
+         this.entity = entity;
+@@ -58,6 +82,21 @@ public class SynchedEntityData {
+     }
+ 
+     public <T> void set(final EntityDataAccessor<T> accessor, final T value, final boolean forceDirty) {
++        // Slice start - packet obfuscation and reduction
++        this.set(accessor, value, null, forceDirty);
++    }
++
++    public final <T> void set(final EntityDataAccessor<T> accessor, final T value, final @Nullable T foreignValue) {
++        this.set(accessor, value, foreignValue, false);
++    }
++
++    public final <T> void set(
++        final EntityDataAccessor<T> accessor,
++        final T value,
++        final @Nullable T foreignValue,
++        boolean forceDirty
++    ) {
++        // Slice end - packet obfuscation and reduction
+         SynchedEntityData.DataItem<T> dataItem = this.getItem(accessor);
+         if (forceDirty || ObjectUtils.notEqual(value, dataItem.getValue())) {
+             dataItem.setValue(value);
+@@ -65,6 +104,13 @@ public class SynchedEntityData {
+             dataItem.setDirty(true);
+             this.isDirty = true;
+         }
++
++        // Slice start - packet obfuscation and reduction
++        if (foreignValue != null && ObjectUtils.notEqual(foreignValue, dataItem.getForeignValue())) {
++            dataItem.setForeignValue(foreignValue);
++            this.isForeignDirty = true;
++        }
++        // Slice end - packet obfuscation and reduction
+     }
+ 
+     // CraftBukkit start - add method from above
+@@ -197,6 +243,38 @@ public class SynchedEntityData {
+         private T value;
+         private final T initialValue;
+         private boolean dirty;
++        // Slice start - packet obfuscation and reduction
++        @Nullable T foreignValue = null;
++        private boolean foreignDirty = true;
++
++        public final void setForeignValue(final @Nullable T foreignValue) {
++            this.foreignValue = foreignValue;
++            this.foreignDirty = true;
++        }
++
++        public final @Nullable T getForeignValue() {
++            return this.foreignValue;
++        }
++
++        public final boolean isDirty(final boolean foreign) {
++            if (foreign) {
++                //There must be a foreign value in order for this to be dirty, otherwise we consider this a normal
++                //value and check the normal dirty flag.
++                return this.foreignValue == null || this.foreignDirty;
++            }
++
++            return this.dirty;
++        }
++
++        public final void setForeignDirty(final boolean dirty) {
++            this.foreignDirty = dirty;
++        }
++
++        public final SynchedEntityData.DataValue<T> copy(final boolean foreign) {
++            return SynchedEntityData.DataValue.create(this.accessor, this.accessor.serializer()
++                .copy(foreign && this.foreignValue != null ? this.foreignValue : this.value));
++        }
++        // Slice end - packet obfuscation and reduction
+ 
+         public DataItem(final EntityDataAccessor<T> accessor, final T initialValue) {
+             this.accessor = accessor;
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index c5be41e66a62282913dacc2d9b3d551367ca3331..9fe7a7950dbd1085363a1bced8b6c5d62e1cf3e6 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -149,7 +149,7 @@ public class ServerEntity {
+             this.entity.syncPosition = false;
+         }
+ 
+-        if (this.entity.needsSync || this.updateInterval.test(this.tickCount) || this.entity.getEntityData().isDirty()) {
++        if (this.entity.needsSync || this.updateInterval.test(this.tickCount) || this.entity.getEntityData().isForeignDirty()) { // Slice - packet obfuscation and reduction
+             byte yRotn = Mth.packDegrees(this.entity.getYRot());
+             byte xRotn = Mth.packDegrees(this.entity.getXRot());
+             boolean shouldSendRotation = Math.abs(yRotn - this.lastSentYRot) >= 1 || Math.abs(xRotn - this.lastSentXRot) >= 1;
+@@ -500,7 +500,15 @@ public class ServerEntity {
+         List<SynchedEntityData.DataValue<?>> packedValues = entityData.packDirty();
+         if (packedValues != null) {
+             this.trackedDataValues = entityData.getNonDefaultValues();
+-            this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityDataPacket(this.entity.getId(), packedValues));
++            // Slice start - packet obfuscation and reduction
++            if (!(this.entity instanceof ServerPlayer)) {
++                packedValues = entityData.packForeignDirty(packedValues);
++            }
++
++            if (packedValues != null) {
++                this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityDataPacket(this.entity.getId(), packedValues));
++            }
++            // Slice end - packet obfuscation and reduction
+         }
+ 
+         if (this.entity instanceof LivingEntity livingEntity) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index af8300ef673926debaef7b51ca6b9554e63f4ec3..9fede92bd2b638f9e1a92acaa7e53cf09ef392c1 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4145,7 +4145,7 @@ public abstract class Entity
+             newAmount = event.getAmount();
+         }
+ 
+-        this.entityData.set(DATA_AIR_SUPPLY_ID, newAmount);
++        this.entityData.set(DATA_AIR_SUPPLY_ID, newAmount, this.getMaxAirSupply()); // Slice - packet obfuscation and reduction
+         // Paper end - EntityAirChangeEvent
+     }
+ 
+diff --git a/net/minecraft/world/entity/item/FallingBlockEntity.java b/net/minecraft/world/entity/item/FallingBlockEntity.java
+index 496c32bd8af040594e2228200d84a59b6daccc96..12cd23ea8840cef952f6aad5fd287be4275545be 100644
+--- a/net/minecraft/world/entity/item/FallingBlockEntity.java
++++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
+@@ -256,7 +256,7 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+     }
+ 
+     public void setStartPos(final BlockPos pos) {
+-        this.entityData.set(DATA_START_POS, pos);
++        this.entityData.set(DATA_START_POS, pos, BlockPos.ZERO); // Slice - packet obfuscation and reduction
+     }
+ 
+     public BlockPos getStartPos() {
+diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
+index 2f92823dee61f60f70c7d86344b00a1d3d370715..2e662b5ded40e3721cc4483bf6675a84684d9647 100644
+--- a/net/minecraft/world/entity/item/PrimedTnt.java
++++ b/net/minecraft/world/entity/item/PrimedTnt.java
+@@ -325,7 +325,11 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+     }
+ 
+     public void setFuse(final int time) {
+-        this.entityData.set(DATA_FUSE_ID, time);
++        // Slice start - packet obfuscation and reduction; obfuscate tnt fuse
++        final int phase = (((time - 1) / 10) & 1) == 0 ? 0 : 10;
++        final int obfuscatedFuse = 80 - phase - 1;
++        this.entityData.set(DATA_FUSE_ID, time, obfuscatedFuse);
++        // Slice end - packet obfuscation and reduction; obfuscate tnt fuse
+     }
+ 
+     public int getFuse() {
+diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
+index 461411e4d4d72d8b24e659a95d8f23a4e1cb9db2..f963cf428bb75eeff663118af8516328e54b26f3 100644
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -621,7 +621,7 @@ public abstract class Player extends Avatar implements ContainerUser {
+ 
+     public void increaseScore(final int amount) {
+         int score = this.getScore();
+-        this.entityData.set(DATA_SCORE_ID, score + amount);
++        this.entityData.set(DATA_SCORE_ID, score + amount, 0); // Slice - packet obfuscation and reduction
+     }
+ 
+     public void startAutoSpinAttack(final int activationTicks, final float dmg, final ItemStack itemStackUsed) {

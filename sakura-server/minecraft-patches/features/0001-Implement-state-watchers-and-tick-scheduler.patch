@@ -1,0 +1,1208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Sun, 9 Feb 2025 17:52:59 +0000
+Subject: [PATCH] Implement state watchers and tick scheduler
+
+
+diff --git a/me/samsuik/sakura/scheduler/LevelTickScheduler.java b/me/samsuik/sakura/scheduler/LevelTickScheduler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c54ab20ad4becccd3ec8360a2976b17860753696
+--- /dev/null
++++ b/me/samsuik/sakura/scheduler/LevelTickScheduler.java
+@@ -0,0 +1,161 @@
++package me.samsuik.sakura.scheduler;
++
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.objects.ObjectArrayList;
++import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
++import net.minecraft.server.level.ServerLevel;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.Iterator;
++import java.util.List;
++
++/**
++ * Level tick scheduler independent of the Bukkit scheduler.
++ */
++@NullMarked
++public final class LevelTickScheduler {
++    private final Long2ObjectOpenHashMap<ScheduledTaskBucket> scheduledTaskBuckets = new Long2ObjectOpenHashMap<>();
++    private final Reference2LongOpenHashMap<TickTask> tickTasks = new Reference2LongOpenHashMap<>();
++    private final Deque<TickTask> removeLater = new ArrayDeque<>();
++    private long schedulerTick;
++
++    public LevelTickScheduler() {
++        this.tickTasks.defaultReturnValue(Long.MAX_VALUE);
++    }
++
++    public void run(final Runnable task) {
++        this.run(TickTask.wrap(task));
++    }
++
++    public void run(final TickTask task) {
++        this.addTask(ScheduledTickTask.once(task, 0));
++    }
++
++    public void runLater(final Runnable task, final int delay) {
++        this.runLater(TickTask.wrap(task), delay);
++    }
++
++    public void runLater(final TickTask task, final int delay) {
++        this.addTask(ScheduledTickTask.once(task, delay));
++    }
++
++    public void repeat(final TickTaskWithCallback task, final int delay, final int count) {
++        this.addTask(ScheduledTickTask.repeat(task, delay, count));
++    }
++
++    public void endless(final TickTask task, final int delay) {
++        this.addTask(ScheduledTickTask.endless(task, delay));
++    }
++
++    public void endless(final TickTaskWithCallback task, final int delay) {
++        this.addTask(ScheduledTickTask.endless(task, delay));
++    }
++
++    public void remove(final TickTask task) {
++        this.removeLater.add(task);
++    }
++
++    private void addTask(final ScheduledTickTask task) {
++        final long executionTick = this.schedulerTick + task.delay;
++
++        this.scheduledTaskBuckets.computeIfAbsent(executionTick, ScheduledTaskBucket::new)
++            .addTask(task);
++        this.tickTasks.put(task.task, executionTick);
++    }
++
++    private void removeTask(final TickTask task) {
++        final long scheduledTick = this.tickTasks.removeLong(task);
++        final ScheduledTaskBucket bucket = this.scheduledTaskBuckets.get(scheduledTick);
++        //noinspection ConstantValue
++        if (bucket != null) {
++            bucket.removeTask(task);
++        }
++    }
++
++    public void tick(final ServerLevel serverLevel) {
++        TickTask taskToRemove;
++        while ((taskToRemove = this.removeLater.poll()) != null) {
++            this.removeTask(taskToRemove);
++        }
++
++        final long schedulerTick = this.schedulerTick++;
++        final List<ScheduledTickTask> reschedule = new ObjectArrayList<>();
++        final Iterator<ScheduledTaskBucket> bucketIterator = this.scheduledTaskBuckets.values().iterator();
++        while (bucketIterator.hasNext()) {
++            final ScheduledTaskBucket bucket = bucketIterator.next();
++            if (bucket.scheduledTick > schedulerTick) {
++                continue;
++            } else {
++                bucketIterator.remove();
++            }
++
++            for (final ScheduledTickTask scheduledTask : bucket.tasksToRun) {
++                if (scheduledTask.tick(serverLevel, schedulerTick)) {
++                    reschedule.add(scheduledTask);
++                } else {
++                    this.tickTasks.removeLong(scheduledTask.task);
++                }
++            }
++        }
++
++        reschedule.forEach(this::addTask);
++    }
++    
++    private static final class ScheduledTaskBucket {
++        private final List<ScheduledTickTask> tasksToRun = new ObjectArrayList<>();
++        private final long scheduledTick;
++
++        private ScheduledTaskBucket(final long scheduledTick) {
++            this.scheduledTick = scheduledTick;
++        }
++        
++        public void addTask(final ScheduledTickTask task) {
++            this.tasksToRun.add(task);
++        }
++        
++        public void removeTask(final TickTask task) {
++            this.tasksToRun.removeIf(scheduledTask -> scheduledTask.task == task);
++        }
++    }
++
++    private static final class ScheduledTickTask {
++        private final TickTask task;
++        private final int delay;
++        private int count;
++
++        public static ScheduledTickTask once(final TickTask task, final int delay) {
++            return new ScheduledTickTask(task, delay, 0);
++        }
++
++        public static ScheduledTickTask repeat(final TickTask task, final int delay, final int count) {
++            return new ScheduledTickTask(task, delay, count);
++        }
++
++        public static ScheduledTickTask endless(final TickTask task, final int delay) {
++            return new ScheduledTickTask(task, delay, Integer.MAX_VALUE);
++        }
++
++        private ScheduledTickTask(final TickTask task, final int delay, final int count) {
++            this.task = task;
++            this.delay = delay;
++            this.count = count;
++        }
++
++        public boolean tick(final ServerLevel serverLevel, final long schedulerTick) {
++            if (task instanceof final TickTaskWithCallback tickTaskWithCallback) {
++                final SchedulerCallback callback = new SchedulerCallback();
++                tickTaskWithCallback.run(schedulerTick, serverLevel, callback);
++
++                if (callback.isCancelled()) {
++                    this.count = 0;
++                }
++            } else {
++                task.run(schedulerTick, serverLevel);
++            }
++
++            return --this.count > 0;
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java b/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3060d4602a062b4d1713bfb9def2686c4b7a4c7
+--- /dev/null
++++ b/me/samsuik/sakura/scheduler/ScheduleSakuraTasks.java
+@@ -0,0 +1,12 @@
++package me.samsuik.sakura.scheduler;
++
++import org.jspecify.annotations.NullMarked;
++
++/**
++ * Schedules the repeating tasks required for Sakura features to function.
++ */
++@NullMarked
++public final class ScheduleSakuraTasks {
++    public static void schedule(final LevelTickScheduler scheduler) {
++    }
++}
+diff --git a/me/samsuik/sakura/scheduler/SchedulerCallback.java b/me/samsuik/sakura/scheduler/SchedulerCallback.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd989d3089581c012382e2d8796faa2cc84c3766
+--- /dev/null
++++ b/me/samsuik/sakura/scheduler/SchedulerCallback.java
+@@ -0,0 +1,13 @@
++package me.samsuik.sakura.scheduler;
++
++public final class SchedulerCallback {
++    private boolean cancelled = false;
++
++    public boolean isCancelled() {
++        return this.cancelled;
++    }
++
++    public void cancel() {
++        this.cancelled = true;
++    }
++}
+diff --git a/me/samsuik/sakura/scheduler/TickTask.java b/me/samsuik/sakura/scheduler/TickTask.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d89bfc5ca4d538942d918568f9e18de84a49831e
+--- /dev/null
++++ b/me/samsuik/sakura/scheduler/TickTask.java
+@@ -0,0 +1,13 @@
++package me.samsuik.sakura.scheduler;
++
++import net.minecraft.server.level.ServerLevel;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface TickTask {
++    static TickTask wrap(final Runnable task) {
++        return (_, _) -> task.run();
++    }
++
++    void run(final long tick, final ServerLevel level);
++}
+diff --git a/me/samsuik/sakura/scheduler/TickTaskWithCallback.java b/me/samsuik/sakura/scheduler/TickTaskWithCallback.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..898aefe231d873df6828d52d9c13d935bceaa372
+--- /dev/null
++++ b/me/samsuik/sakura/scheduler/TickTaskWithCallback.java
+@@ -0,0 +1,15 @@
++package me.samsuik.sakura.scheduler;
++
++import net.minecraft.server.level.ServerLevel;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface TickTaskWithCallback extends TickTask {
++    @Override
++    @Deprecated
++    default void run(final long tick, final ServerLevel level) {
++        throw new UnsupportedOperationException();
++    }
++
++    void run(final long tick, final ServerLevel serverLevel, final SchedulerCallback callback);
++}
+diff --git a/me/samsuik/sakura/tracking/ChangeListener.java b/me/samsuik/sakura/tracking/ChangeListener.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..672c1f402b20fa3d6b5c3244708a3ccc76e19df3
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/ChangeListener.java
+@@ -0,0 +1,10 @@
++package me.samsuik.sakura.tracking;
++
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface ChangeListener<T extends Watchable<?>> {
++    void changed(final T watchable);
++
++    default void removed(final T watchable) {}
++}
+diff --git a/me/samsuik/sakura/tracking/ChangeWatchers.java b/me/samsuik/sakura/tracking/ChangeWatchers.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ffccadb15fe1d3629b086e89b07947ded4eb853
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/ChangeWatchers.java
+@@ -0,0 +1,29 @@
++package me.samsuik.sakura.tracking;
++
++import it.unimi.dsi.fastutil.objects.ReferenceArraySet;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public final class ChangeWatchers<T extends Watchable<T>> {
++    private final ReferenceArraySet<ChangeListener<T>> listeners = new ReferenceArraySet<>();
++
++    public void add(final ChangeListener<T> listener) {
++        this.listeners.add(listener);
++    }
++
++    public void remove(final ChangeListener<T> listener) {
++        this.listeners.remove(listener);
++    }
++
++    public void changed(final T watchableRef) {
++        for (final ChangeListener<T> listener : this.listeners) {
++            listener.changed(watchableRef);
++        }
++    }
++
++    public void removed(final T watchableRef) {
++        for (final ChangeListener<T> listener : this.listeners) {
++            listener.removed(watchableRef);
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/Watchable.java b/me/samsuik/sakura/tracking/Watchable.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..59133e8538c0de588b349b1b680d522399dd3a3b
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/Watchable.java
+@@ -0,0 +1,10 @@
++package me.samsuik.sakura.tracking;
++
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface Watchable<T extends Watchable<T>> {
++    void watch(final ChangeListener<T> listener);
++
++    void unwatch(final ChangeListener<T> listener);
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/BlockFilter.java b/me/samsuik/sakura/tracking/block_change/BlockFilter.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1753aacfe89367700f9943760e4e049efb5c48b
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/BlockFilter.java
+@@ -0,0 +1,39 @@
++package me.samsuik.sakura.tracking.block_change;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.Level;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.phys.shapes.Shapes;
++import net.minecraft.world.phys.shapes.VoxelShape;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public interface BlockFilter {
++    BlockFilter ANY = (_, _, _, _) -> true;
++
++    BlockFilter BLOCK_TYPE = (_, _, newBlock, oldBlock) -> !oldBlock.is(newBlock.getBlock());
++
++    BlockFilter MOVING_BLOCK = (_, _, newBlock, _) -> newBlock.is(Blocks.MOVING_PISTON);
++
++    BlockFilter COLLISION = (level, pos, newBlock, oldBlock) -> {
++        if (oldBlock.is(newBlock.getBlock())) {
++            return false;
++        }
++
++        final VoxelShape oldShape = oldBlock.getCollisionShape(level, pos);
++        final VoxelShape newShape = newBlock.getCollisionShape(level, pos);
++        return !Shapes.equal(oldShape, newShape);
++    };
++
++    BlockFilter REDSTONE_COMPONENT = (level, pos, oldBlock, newBlock) -> {
++        if (oldBlock.is(newBlock.getBlock())) {
++            return false;
++        }
++
++        return newBlock.isRedstoneConductor(level, pos) != oldBlock.isRedstoneConductor(level, pos)
++            || newBlock.isSignalSource() != oldBlock.isSignalSource();
++    };
++
++    boolean test(final Level level, final BlockPos pos, final BlockState newBlock, final BlockState oldBlock);
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/BlockStateChangeTracker.java b/me/samsuik/sakura/tracking/block_change/BlockStateChangeTracker.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d97c73c95b7e4a61bd4b10453453f4561172110e
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/BlockStateChangeTracker.java
+@@ -0,0 +1,102 @@
++package me.samsuik.sakura.tracking.block_change;
++
++import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
++import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
++import it.unimi.dsi.fastutil.objects.ObjectImmutableList;
++import me.samsuik.sakura.tracking.block_change.callback.BlockChangeCallback;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.ChunkPos;
++import net.minecraft.world.level.Level;
++import net.minecraft.world.level.chunk.LevelChunk;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Set;
++import java.util.function.LongConsumer;
++
++@SuppressWarnings("ConstantValue")
++@NullMarked
++public final class BlockStateChangeTracker {
++    private final Long2ObjectMap<ListeningToPositions> identifiersInUse = new Long2ObjectOpenHashMap<>();
++    private final Long2ObjectMap<LongOpenHashSet> chunkAssociatedIdentifiers = new Long2ObjectOpenHashMap<>();
++    private final Level level;
++    private long identifier = Long.MIN_VALUE;
++
++    public BlockStateChangeTracker(final Level level) {
++        this.level = level;
++    }
++
++    public long firstChange(final Set<BlockPos> positions, final BlockFilter filter, final Runnable callback) {
++        final LongConsumer removeAfterUse = identifier -> {
++            callback.run();
++            this.stopListening(identifier);
++        };
++
++        return this.listenForChanges(positions, filter, BlockChangeCallback.identifier(removeAfterUse));
++    }
++
++    public long allChanges(final Set<BlockPos> positions, final BlockFilter filter, final LongConsumer callback) {
++        return this.listenForChanges(positions, filter, BlockChangeCallback.identifier(callback));
++    }
++
++    public long listenForChanges(final Set<BlockPos> positions, final BlockFilter filter, final BlockChangeCallback callback) {
++        final ObjectImmutableList<BlockPos> immutablePositions = new ObjectImmutableList<>(positions);
++        final long identifier = this.identifier++;
++        final ListeningToPositions listener = new ListeningToPositions(immutablePositions, identifier, filter, callback);
++
++        for (final BlockPos pos : immutablePositions) {
++            final long chunkKey = ChunkPos.pack(pos);
++            final LongOpenHashSet chunkIdentifiers = this.chunkAssociatedIdentifiers.computeIfAbsent(chunkKey, k -> new LongOpenHashSet());
++
++            if (!chunkIdentifiers.add(identifier)) {
++                continue;
++            }
++
++            final LevelChunk chunk = this.level.getChunkIfLoaded(pos);
++            if (chunk != null) {
++                chunk.getBlockStateWatcher().startListening(listener);
++            }
++        }
++
++        this.identifiersInUse.put(identifier, listener);
++        return identifier;
++    }
++
++    public void stopListening(final long identifier) {
++        final ListeningToPositions listener = this.identifiersInUse.remove(identifier);
++        if (listener == null) {
++            return;
++        }
++
++        for (final BlockPos pos : listener.positions()) {
++            final long chunkKey = ChunkPos.pack(pos);
++            final LongOpenHashSet chunkIdentifiers = this.chunkAssociatedIdentifiers.get(chunkKey);
++
++            if (chunkIdentifiers == null || !chunkIdentifiers.remove(identifier)) {
++                continue;
++            }
++
++            final LevelChunk chunk = this.level.getChunkIfLoaded(pos);
++            if (chunk != null) {
++                chunk.getBlockStateWatcher().stopListening(listener);
++            }
++        }
++    }
++
++    public List<ListeningToPositions> getListenersAtChunk(final LevelChunk chunk) {
++        final LongOpenHashSet identifiers = this.chunkAssociatedIdentifiers.get(chunk.coordinateKey);
++        if (identifiers == null) {
++            return Collections.emptyList();
++        }
++
++        final List<ListeningToPositions> listeners = new ArrayList<>();
++        for (final long identifier : identifiers) {
++            listeners.add(this.identifiersInUse.get(identifier));
++        }
++
++        return listeners;
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/ChunkBlockStateWatcher.java b/me/samsuik/sakura/tracking/block_change/ChunkBlockStateWatcher.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e24545929c1766a7daaaec3758bd592ac1dc59e3
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/ChunkBlockStateWatcher.java
+@@ -0,0 +1,52 @@
++package me.samsuik.sakura.tracking.block_change;
++
++import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.Level;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.chunk.LevelChunk;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.CopyOnWriteArrayList;
++
++@NullMarked
++public final class ChunkBlockStateWatcher {
++    private final Map<BlockPos, List<ListeningToPositions>> positionListeners = new Object2ObjectOpenHashMap<>();
++
++    public void blockChange(
++        final Level level,
++        final BlockPos pos,
++        final BlockState newBlock,
++        final BlockState oldBlock
++    ) {
++        final List<ListeningToPositions> changes = this.positionListeners.get(pos);
++        if (changes != null) {
++            for (final ListeningToPositions change : changes) {
++                change.onChange(level, pos, newBlock, oldBlock);
++            }
++        }
++    }
++
++    public void load(final LevelChunk chunk) {
++        for (final ListeningToPositions listener : chunk.level.blockStateChangeTracker.getListenersAtChunk(chunk)) {
++            this.startListening(listener);
++        }
++    }
++
++    public void startListening(final ListeningToPositions listener) {
++        for (final BlockPos pos : listener.positions()) {
++            this.positionListeners.computeIfAbsent(pos, _ -> new CopyOnWriteArrayList<>()).add(listener);
++        }
++    }
++
++    public void stopListening(final ListeningToPositions listener) {
++        for (final BlockPos pos : listener.positions()) {
++            final List<ListeningToPositions> listeners = this.positionListeners.get(pos);
++            if (listeners != null) {
++                listeners.remove(listener);
++            }
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/ListeningToPositions.java b/me/samsuik/sakura/tracking/block_change/ListeningToPositions.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..62f99677a182b34794c4987e10c2a25dc2664694
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/ListeningToPositions.java
+@@ -0,0 +1,22 @@
++package me.samsuik.sakura.tracking.block_change;
++
++import it.unimi.dsi.fastutil.objects.ObjectImmutableList;
++import me.samsuik.sakura.tracking.block_change.callback.BlockChangeCallback;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.Level;
++import net.minecraft.world.level.block.state.BlockState;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public record ListeningToPositions(
++    ObjectImmutableList<BlockPos> positions,
++    long identifier,
++    BlockFilter filter,
++    BlockChangeCallback callback
++) {
++    public void onChange(final Level level, final BlockPos pos, final BlockState newBlock, final BlockState oldBlock) {
++        if (this.filter.test(level, pos, newBlock, oldBlock)) {
++            this.callback.call(pos, newBlock, oldBlock, this.identifier);
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/callback/BlockChangeCallback.java b/me/samsuik/sakura/tracking/block_change/callback/BlockChangeCallback.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..911a1640f27243f7d3e511dbdeb98704eebf1d66
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/callback/BlockChangeCallback.java
+@@ -0,0 +1,16 @@
++package me.samsuik.sakura.tracking.block_change.callback;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.block.state.BlockState;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.function.LongConsumer;
++
++@NullMarked
++public interface BlockChangeCallback {
++    static BlockChangeCallback identifier(final LongConsumer identifierConsumer) {
++        return (pos, newBlock, oldBlock, identifier) -> identifierConsumer.accept(identifier);
++    }
++
++    void call(final BlockPos pos, final BlockState newBlock, final BlockState oldBlock, final long identifier);
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/callback/CallbackAfterChanges.java b/me/samsuik/sakura/tracking/block_change/callback/CallbackAfterChanges.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..abc6a5ed302692b231dd88de835d06f0a187bc4a
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/callback/CallbackAfterChanges.java
+@@ -0,0 +1,35 @@
++package me.samsuik.sakura.tracking.block_change.callback;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.block.state.BlockState;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.function.LongConsumer;
++
++@NullMarked
++public final class CallbackAfterChanges implements BlockChangeCallback {
++    private final int count;
++    private int changes = 0;
++    private final LongConsumer callback;
++
++    public CallbackAfterChanges(final int count, final LongConsumer callback) {
++        this.count = count;
++        this.callback = callback;
++    }
++
++    public void reset() {
++        this.changes = 0;
++    }
++
++    @Override
++    public void call(
++        final BlockPos pos,
++        final BlockState newBlock,
++        final BlockState oldBlock,
++        final long identifier
++    ) {
++        if (++this.changes >= this.count) {
++            this.callback.accept(identifier);
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/block_change/callback/TrackModifiedStates.java b/me/samsuik/sakura/tracking/block_change/callback/TrackModifiedStates.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a5505733d7e1da90f6267286009d8cd4bacc197
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/block_change/callback/TrackModifiedStates.java
+@@ -0,0 +1,37 @@
++package me.samsuik.sakura.tracking.block_change.callback;
++
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.level.block.state.BlockState;
++import org.jspecify.annotations.NullMarked;
++
++import java.util.HashMap;
++import java.util.Map;
++
++@NullMarked
++public final class TrackModifiedStates implements BlockChangeCallback {
++    private final Map<BlockPos, BlockState> expectedStates = new HashMap<>();
++    private int count = 0;
++
++    public TrackModifiedStates(final Map<BlockPos, BlockState> states) {
++        this.expectedStates.putAll(states);
++    }
++
++    public boolean isModified() {
++        return this.count != 0;
++    }
++
++    @Override
++    public void call(
++        final BlockPos pos,
++        final BlockState newBlock,
++        final BlockState oldBlock,
++        final long identifier
++    ) {
++        final BlockState expectedState = this.expectedStates.get(pos);
++        if (expectedState == newBlock) {
++            this.count--;
++        } else if (expectedState == oldBlock) {
++            this.count++;
++        }
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/watchers/AnyChangeWatcher.java b/me/samsuik/sakura/tracking/watchers/AnyChangeWatcher.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef0bdac9938338c3fd0cf2f8039b9d4153a1c290
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/watchers/AnyChangeWatcher.java
+@@ -0,0 +1,33 @@
++package me.samsuik.sakura.tracking.watchers;
++
++import me.samsuik.sakura.tracking.ChangeListener;
++import me.samsuik.sakura.tracking.Watchable;
++import org.jspecify.annotations.NullMarked;
++
++@NullMarked
++public final class AnyChangeWatcher<T extends Watchable<T>> implements ChangeListener<T> {
++    private final T watchable;
++    private boolean changed = true;
++
++    public AnyChangeWatcher(final T watchable) {
++        this.watchable = watchable;
++        this.watchable.watch(this);
++    }
++
++    @Override
++    public void changed(final T watchable) {
++        this.changed = true;
++    }
++
++    @Override
++    public void removed(final T watchable) {
++        this.watchable.unwatch(this);
++        this.changed = true;
++    }
++
++    public boolean hasChanged() {
++        final boolean hasChanges = this.changed;
++        this.changed = false;
++        return hasChanges;
++    }
++}
+diff --git a/me/samsuik/sakura/tracking/watchers/AttributeValueWatcher.java b/me/samsuik/sakura/tracking/watchers/AttributeValueWatcher.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc3bbf153907fbc0b6b5eb8f43f79a9e3cd23587
+--- /dev/null
++++ b/me/samsuik/sakura/tracking/watchers/AttributeValueWatcher.java
+@@ -0,0 +1,59 @@
++package me.samsuik.sakura.tracking.watchers;
++
++import me.samsuik.sakura.tracking.ChangeListener;
++import net.minecraft.core.Holder;
++import net.minecraft.world.entity.ai.attributes.Attribute;
++import net.minecraft.world.entity.ai.attributes.AttributeInstance;
++import net.minecraft.world.entity.ai.attributes.AttributeMap;
++import org.jspecify.annotations.NullMarked;
++import org.jspecify.annotations.Nullable;
++
++@NullMarked
++public final class AttributeValueWatcher implements ChangeListener<AttributeInstance> {
++    private final AttributeMap attributes;
++    private final Holder<Attribute> holder;
++    private @Nullable AttributeInstance instance;
++    private double value;
++    private boolean changed = true;
++
++    public AttributeValueWatcher(final AttributeMap attributes, final Holder<Attribute> holder) {
++        this.attributes = attributes;
++        this.holder = holder;
++    }
++
++    @Override
++    public void changed(final AttributeInstance instance) {
++        this.changed = true;
++    }
++
++    @Override
++    public void removed(final AttributeInstance watchable) {
++        if (this.instance != null) {
++            this.instance.unwatch(this);
++            this.changed = true;
++        }
++    }
++
++    public double getValue() {
++        if (!this.changed) {
++            return this.value;
++        }
++
++        final AttributeInstance instance = this.attributes.getInstance(this.holder);
++        if (instance == null) {
++            return this.attributes.supplyDefaultValue(this.holder);
++        }
++
++        if (this.instance != null) {
++            this.instance.unwatch(this);
++        }
++
++        this.instance = instance;
++        instance.watch(this);
++
++        this.value = instance.getValue();
++        this.changed = false;
++
++        return this.value;
++    }
++}
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 34e3eeda6c063714aec1c57095d91ff78c9b8e0e..b91fb51ae754b07e2b7fbf148ef968bb584b547f 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1846,6 +1846,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+             profiler.pop();
+             profiler.pop();
+             level.explosionDensityCache.clear(); // Paper - Optimize explosions
++            level.levelTickScheduler.tick(level); // Sakura - implement state watchers and tick scheduler
+         }
+         this.isIteratingOverLevels = false; // Paper - Throw exception on world create while being ticked
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index c55bdcc0ff68cbe0e0980c41e93460d74491b6a0..cae655f63223374d81361b2b084b2bc73cc73cca 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -762,6 +762,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         this.chunkDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
+         // Paper end - rewrite chunk system
+         this.getCraftServer().addWorld(this.getWorld()); // CraftBukkit
++        me.samsuik.sakura.scheduler.ScheduleSakuraTasks.schedule(this.levelTickScheduler); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     // Paper start
+diff --git a/net/minecraft/world/CompoundContainer.java b/net/minecraft/world/CompoundContainer.java
+index 42bf1a147b55a01dbbbd3d3ab94cdcfa873600a6..d070cd82cd0331e08e4ea8bf53e948121525e3a5 100644
+--- a/net/minecraft/world/CompoundContainer.java
++++ b/net/minecraft/world/CompoundContainer.java
+@@ -54,6 +54,24 @@ public class CompoundContainer implements Container {
+         return this.container1.getLocation(); // TODO: right?
+     }
+     // CraftBukkit end
++    // Sakura start - implement state watchers and tick scheduler
++    @Override
++    public final void watch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {
++        this.container1.watch(listener);
++        this.container2.watch(listener);
++    }
++
++    @Override
++    public final void unwatch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {
++        this.container1.unwatch(listener);
++        this.container2.unwatch(listener);
++    }
++
++    @Override
++    public final boolean sakura$isRemoved() {
++        return this.container1.sakura$isRemoved() && this.container2.sakura$isRemoved();
++    }
++    // Sakura end - implement state watchers and tick scheduler
+ 
+     public CompoundContainer(final Container container1, final Container container2) {
+         this.container1 = container1;
+diff --git a/net/minecraft/world/Container.java b/net/minecraft/world/Container.java
+index 6e08d50794c4af4405f3e164a3fd46f376b3f78f..9b66f811be3171015c71f47b5d8e1cbb9bda65f9 100644
+--- a/net/minecraft/world/Container.java
++++ b/net/minecraft/world/Container.java
+@@ -16,7 +16,20 @@ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.entity.BlockEntity;
+ import org.jspecify.annotations.Nullable;
+ 
+-public interface Container extends Clearable, Iterable<ItemStack>, SlotProvider {
++public interface Container extends Clearable, Iterable<ItemStack>, SlotProvider, me.samsuik.sakura.tracking.Watchable<Container> { // Sakura - implement state watchers and tick scheduler
++
++    // Sakura start - implement state watchers and tick scheduler
++    @Override
++    default void watch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {}
++
++    @Override
++    default void unwatch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {}
++
++    default boolean sakura$isRemoved() {
++        return false;
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     float DEFAULT_DISTANCE_BUFFER = 4.0F;
+ 
+     int getContainerSize();
+diff --git a/net/minecraft/world/entity/EntityEquipment.java b/net/minecraft/world/entity/EntityEquipment.java
+index 1aa888376784dfc9ddd9c4e2493031ff2a564b59..6dd6ca5830f7293c4770f0e44b75be5a6dca0b7d 100644
+--- a/net/minecraft/world/entity/EntityEquipment.java
++++ b/net/minecraft/world/entity/EntityEquipment.java
+@@ -8,7 +8,7 @@ import java.util.Map.Entry;
+ import net.minecraft.world.entity.item.ItemEntity;
+ import net.minecraft.world.item.ItemStack;
+ 
+-public class EntityEquipment {
++public class EntityEquipment implements me.samsuik.sakura.tracking.Watchable<EntityEquipment> { // Sakura - implement state watchers and tick scheduler
+     public static final Codec<EntityEquipment> CODEC = Codec.unboundedMap(EquipmentSlot.CODEC, ItemStack.CODEC).xmap(items -> {
+         EnumMap<EquipmentSlot, ItemStack> map = new EnumMap<>(EquipmentSlot.class);
+         map.putAll((Map<? extends EquipmentSlot, ? extends ItemStack>)items);
+@@ -20,6 +20,24 @@ public class EntityEquipment {
+     });
+     private final EnumMap<EquipmentSlot, ItemStack> items;
+ 
++    // Sakura start - implement state watchers and tick scheduler
++    private final me.samsuik.sakura.tracking.ChangeWatchers<EntityEquipment> watchers = new me.samsuik.sakura.tracking.ChangeWatchers<>();
++
++    @Override
++    public final void watch(final me.samsuik.sakura.tracking.ChangeListener<EntityEquipment> listener) {
++        this.watchers.add(listener);
++    }
++
++    @Override
++    public final void unwatch(final me.samsuik.sakura.tracking.ChangeListener<EntityEquipment> listener) {
++        this.watchers.remove(listener);
++    }
++
++    public final void changed() {
++        this.watchers.changed(this);
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     private EntityEquipment(final EnumMap<EquipmentSlot, ItemStack> items) {
+         this.items = items;
+     }
+@@ -29,7 +47,11 @@ public class EntityEquipment {
+     }
+ 
+     public ItemStack set(final EquipmentSlot slot, final ItemStack itemStack) {
+-        return Objects.requireNonNullElse(this.items.put(slot, itemStack), ItemStack.EMPTY);
++        // Sakura start - implement state watchers and tick scheduler
++        final ItemStack replacedItem = Objects.requireNonNullElse(this.items.put(slot, itemStack), ItemStack.EMPTY);
++        this.watchers.changed(this);
++        return replacedItem;
++        // Sakura end - implement state watchers and tick scheduler
+     }
+ 
+     public ItemStack get(final EquipmentSlot slot) {
+@@ -58,6 +80,7 @@ public class EntityEquipment {
+     public void setAll(final EntityEquipment equipment) {
+         this.items.clear();
+         this.items.putAll(equipment.items);
++        this.watchers.changed(this); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     public void dropAll(final LivingEntity dropper) {
+@@ -73,6 +96,7 @@ public class EntityEquipment {
+ 
+     public void clear() {
+         this.items.replaceAll((s, v) -> ItemStack.EMPTY);
++        this.watchers.changed(this); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     // Paper start - EntityDeathEvent
+diff --git a/net/minecraft/world/entity/ai/attributes/AttributeInstance.java b/net/minecraft/world/entity/ai/attributes/AttributeInstance.java
+index c489b960985708b3aee4274c356beb950b872828..b162ff7ad91f8f4a92a2d28209530f5aee6254ee 100644
+--- a/net/minecraft/world/entity/ai/attributes/AttributeInstance.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeInstance.java
+@@ -18,7 +18,7 @@ import net.minecraft.resources.Identifier;
+ import net.minecraft.util.ExtraCodecs;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class AttributeInstance {
++public class AttributeInstance implements me.samsuik.sakura.tracking.Watchable<AttributeInstance> { // Sakura - implement state watchers and tick scheduler
+     private final Holder<Attribute> attribute;
+     private final Map<AttributeModifier.Operation, Map<Identifier, AttributeModifier>> modifiersByOperation = new EnumMap<>(AttributeModifier.Operation.class);
+     private final Map<Identifier, AttributeModifier> modifierById = new Object2ObjectArrayMap<>();
+@@ -28,6 +28,20 @@ public class AttributeInstance {
+     private double cachedValue;
+     private final Consumer<AttributeInstance> onDirty;
+ 
++    // Sakura start - implement state watchers and tick scheduler
++    private final me.samsuik.sakura.tracking.ChangeWatchers<AttributeInstance> watchers = new me.samsuik.sakura.tracking.ChangeWatchers<>();
++
++    @Override
++    public final void watch(final me.samsuik.sakura.tracking.ChangeListener<AttributeInstance> listener) {
++        this.watchers.add(listener);
++    }
++
++    @Override
++    public final void unwatch(final me.samsuik.sakura.tracking.ChangeListener<AttributeInstance> listener) {
++        this.watchers.remove(listener);
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     public AttributeInstance(final Holder<Attribute> attribute, final Consumer<AttributeInstance> onDirty) {
+         this.attribute = attribute;
+         this.onDirty = onDirty;
+@@ -112,6 +126,7 @@ public class AttributeInstance {
+     protected void setDirty() {
+         this.dirty = true;
+         this.onDirty.accept(this);
++        this.watchers.changed(this); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     public void removeModifier(final AttributeModifier modifier) {
+diff --git a/net/minecraft/world/entity/ai/attributes/AttributeMap.java b/net/minecraft/world/entity/ai/attributes/AttributeMap.java
+index 68bad6752bd313ca3ebde7fd4e3b2c46c5dee3ef..02955c0da4cc3e106676e97dc9aeb07cbca14ce4 100644
+--- a/net/minecraft/world/entity/ai/attributes/AttributeMap.java
++++ b/net/minecraft/world/entity/ai/attributes/AttributeMap.java
+@@ -19,6 +19,12 @@ public class AttributeMap {
+     private final Set<AttributeInstance> attributesToUpdate = new ObjectOpenHashSet<>();
+     private final AttributeSupplier supplier;
+ 
++    // Sakura start - implement state watchers and tick scheduler
++    public double supplyDefaultValue(final Holder<Attribute> attribute) {
++        return this.supplier.getValue(attribute);
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     public AttributeMap(final AttributeSupplier supplier) {
+         this.supplier = supplier;
+     }
+diff --git a/net/minecraft/world/entity/player/Inventory.java b/net/minecraft/world/entity/player/Inventory.java
+index 59dc40b542b537ef08b06cf1209a2b9866358431..625dbd49464a4ded2810760be282b956f333f07f 100644
+--- a/net/minecraft/world/entity/player/Inventory.java
++++ b/net/minecraft/world/entity/player/Inventory.java
+@@ -148,6 +148,7 @@ public class Inventory implements Container, Nameable {
+             throw new IllegalArgumentException("Invalid selected slot");
+         }
+ 
++        this.equipment.changed(); // Sakura - implement state watchers and tick scheduler
+         this.selected = selected;
+     }
+ 
+diff --git a/net/minecraft/world/entity/player/PlayerEquipment.java b/net/minecraft/world/entity/player/PlayerEquipment.java
+index e59787c1698e96df98ef4cf98d62b4a67c4e95dc..62ad0d316404fd80808a6cdcbf7413ed4d5f853d 100644
+--- a/net/minecraft/world/entity/player/PlayerEquipment.java
++++ b/net/minecraft/world/entity/player/PlayerEquipment.java
+@@ -13,6 +13,7 @@ public class PlayerEquipment extends EntityEquipment {
+ 
+     @Override
+     public ItemStack set(final EquipmentSlot slot, final ItemStack itemStack) {
++        this.changed(); // Sakura - implement state watchers and tick scheduler
+         return slot == EquipmentSlot.MAINHAND ? this.player.getInventory().setSelectedItem(itemStack) : super.set(slot, itemStack);
+     }
+ 
+diff --git a/net/minecraft/world/item/ItemStack.java b/net/minecraft/world/item/ItemStack.java
+index 844bfbe0cbfb0888f31d6927434d26a300d5b5d6..301fdb50231357b00ea8411a194a9cccc390d6f8 100644
+--- a/net/minecraft/world/item/ItemStack.java
++++ b/net/minecraft/world/item/ItemStack.java
+@@ -99,7 +99,7 @@ import org.apache.commons.lang3.mutable.MutableBoolean;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public final class ItemStack implements DataComponentHolder, ItemInstance {
++public final class ItemStack implements DataComponentHolder, ItemInstance, me.samsuik.sakura.tracking.Watchable<ItemStack> { // Sakura - implement state watchers and tick scheduler
+     private static final List<Component> OP_NBT_WARNING = List.of(
+         Component.translatable("item.op_warning.line1").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
+         Component.translatable("item.op_warning.line2").withStyle(ChatFormatting.RED),
+@@ -269,6 +269,19 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+         return itemHolder.value().modifyBaseComponents(itemHolder.components());
+     }
+     // Sakura end - modify data components
++    // Sakura start - implement state watchers and tick scheduler
++    private final me.samsuik.sakura.tracking.ChangeWatchers<ItemStack> watchers = new me.samsuik.sakura.tracking.ChangeWatchers<>();
++
++    @Override
++    public void watch(final me.samsuik.sakura.tracking.ChangeListener<ItemStack> listener) {
++        this.watchers.add(listener);
++    }
++
++    @Override
++    public void unwatch(final me.samsuik.sakura.tracking.ChangeListener<ItemStack> listener) {
++        this.watchers.remove(listener);
++    }
++    // Sakura end - implement state watchers and tick scheduler
+ 
+     public ItemStack(final ItemLike item, final int count) {
+         this(item.asItem().builtInRegistryHolder(), count);
+@@ -989,11 +1002,16 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+     // CraftBukkit start
+     public void restorePatch(DataComponentPatch datacomponentpatch) {
+         this.components.restorePatch(datacomponentpatch);
++        this.watchers.changed(this); // Sakura - implement state watchers and tick scheduler
+     }
+     // CraftBukkit end
+ 
+     public <T> @Nullable T set(final DataComponentType<T> type, final @Nullable T value) {
+-        return this.components.set(type, value);
++        // Sakura start - implement state watchers and tick scheduler
++        final T replacedValue = this.components.set(type, value);
++        this.watchers.changed(this);
++        return replacedValue;
++        // Sakura end - implement state watchers and tick scheduler
+     }
+ 
+     public <T> @Nullable T set(final TypedDataComponent<T> value) {
+@@ -1014,7 +1032,11 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+     }
+ 
+     public <T> @Nullable T remove(final DataComponentType<? extends T> type) {
+-        return this.components.remove(type);
++        // Sakura start - implement state watchers and tick scheduler
++        final T removedValue = this.components.remove(type);
++        this.watchers.changed(this);
++        return removedValue;
++        // Sakura end - implement state watchers and tick scheduler
+     }
+ 
+     public void applyComponentsAndValidate(final DataComponentPatch patch) {
+@@ -1327,6 +1349,7 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+ 
+     public void setCount(final int count) {
+         this.count = count;
++        this.watchers.changed(this); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     public void limitSize(final int maxStackSize) {
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 94b56206abb76db4432651ff53d370987995acce..52f63dbd35da3e5c498cef1c870412cf452cc478 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -826,6 +826,15 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         return chunk != null ? chunk.getBiome(x, y, z) : this.getUncachedBiome(x, y, z);
+     }
+     // Paper end - optimise random ticking
++    // Sakura start - implement state watchers and tick scheduler
++    public final me.samsuik.sakura.scheduler.LevelTickScheduler levelTickScheduler = new me.samsuik.sakura.scheduler.LevelTickScheduler();
++    public final me.samsuik.sakura.tracking.block_change.BlockStateChangeTracker blockStateChangeTracker = new me.samsuik.sakura.tracking.block_change.BlockStateChangeTracker(this);
++    private final java.util.concurrent.atomic.AtomicLong blockStateRevisionCounter = new java.util.concurrent.atomic.AtomicLong();
++
++    public final long getBlockStateRevisionCount() {
++        return this.blockStateRevisionCounter.get();
++    }
++    // Sakura end - implement state watchers and tick scheduler
+ 
+     protected Level(
+         final WritableLevelData levelData,
+@@ -1096,6 +1105,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+             return false;
+         }
+ 
++        this.blockStateRevisionCounter.incrementAndGet(); // Sakura - implement state watchers and tick scheduler
+         BlockState newState = this.getBlockState(pos);
+         /* // CraftBukkit
+         if (newState == blockState) {
+diff --git a/net/minecraft/world/level/block/ChestBlock.java b/net/minecraft/world/level/block/ChestBlock.java
+index bfe07d4bbe78c2e64949544928c6c97ce0367784..bb7dbebc34a59ca6f6ec58647269e716cc7eb7c0 100644
+--- a/net/minecraft/world/level/block/ChestBlock.java
++++ b/net/minecraft/world/level/block/ChestBlock.java
+@@ -126,6 +126,15 @@ public class ChestBlock extends AbstractChestBlock<ChestBlockEntity> implements
+         }
+     };
+ 
++    // Sakura start - implement state watchers and tick scheduler
++    private void changedBlockState(final LevelReader level, final BlockPos pos) {
++        final BlockEntity blockEntity = level.getBlockEntity(pos);
++        if (blockEntity instanceof final ChestBlockEntity chestBlockEntity) {
++            chestBlockEntity.sakura$removed();
++        }
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     protected ChestBlock(
+         final Supplier<BlockEntityType<? extends ChestBlockEntity>> blockEntityType,
+         final SoundEvent openSound,
+@@ -168,9 +177,11 @@ public class ChestBlock extends AbstractChestBlock<ChestBlockEntity> implements
+                 && neighbourType != ChestType.SINGLE
+                 && state.getValue(FACING) == neighbourState.getValue(FACING)
+                 && getConnectedDirection(neighbourState) == directionToNeighbour.getOpposite()) {
++                this.changedBlockState(level, pos); // Sakura - implement state watchers and tick scheduler
+                 return state.setValue(TYPE, neighbourType.getOpposite());
+             }
+         } else if (getConnectedDirection(state) == directionToNeighbour) {
++            this.changedBlockState(level, pos); // Sakura - implement state watchers and tick scheduler
+             return state.setValue(TYPE, ChestType.SINGLE);
+         }
+ 
+diff --git a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+index c2f8479eef826efca3ed2993973b2cfc2c51ed00..35a0ce78e3b8646a1a132948673608b11c5a2640 100644
+--- a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+@@ -36,6 +36,42 @@ public abstract class BaseContainerBlockEntity extends BlockEntity implements Co
+     public LockCode lockKey = LockCode.NO_LOCK;
+     public @Nullable Component name;
+ 
++    // Sakura start - implement state watchers and tick scheduler
++    private final me.samsuik.sakura.tracking.ChangeWatchers<Container> watchers = new me.samsuik.sakura.tracking.ChangeWatchers<>();
++
++    @Override
++    public final void watch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {
++        this.watchers.add(listener);
++    }
++
++    @Override
++    public final void unwatch(final me.samsuik.sakura.tracking.ChangeListener<Container> listener) {
++        this.watchers.remove(listener);
++    }
++
++    public final void sakura$removed() {
++        this.watchers.removed(this);
++    }
++
++    @Override
++    public final boolean sakura$isRemoved() {
++        return this.isRemoved();
++    }
++
++    @Override
++    public void setChanged() {
++        super.setChanged();
++        this.watchers.changed(this);
++    }
++
++    @Override
++    public void setRemoved() {
++        this.watchers.changed(this);
++        this.watchers.removed(this);
++        super.setRemoved();
++    }
++    // Sakura end - implement state watchers and tick scheduler
++
+     protected BaseContainerBlockEntity(final BlockEntityType<?> type, final BlockPos worldPosition, final BlockState blockState) {
+         super(type, worldPosition, blockState);
+     }
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index b53a41d40b987ae43dc625d43bb851f57c526ae7..67927273459af5fef8ba814cabdd22add0f8cb63 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -138,6 +138,13 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         return this.getFluidState(x, y, z);
+     }
+     // Paper end - get block chunk optimisation
++    // Sakura start - implement state watchers and tick scheduler
++    private final me.samsuik.sakura.tracking.block_change.ChunkBlockStateWatcher blockStateWatcher = new me.samsuik.sakura.tracking.block_change.ChunkBlockStateWatcher();
++
++    public final me.samsuik.sakura.tracking.block_change.ChunkBlockStateWatcher getBlockStateWatcher() {
++        return this.blockStateWatcher;
++    }
++    // Sakura end - implement state watchers and tick scheduler
+ 
+     public LevelChunk(final Level level, final ChunkPos pos) {
+         this(level, pos, UpgradeData.EMPTY, new LevelChunkTicks<>(), new LevelChunkTicks<>(), 0L, null, null, null);
+@@ -174,6 +181,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         final boolean empty = ((Object)this instanceof EmptyLevelChunk);
+         this.defaultBlockState = empty ? VOID_AIR_BLOCKSTATE : AIR_BLOCKSTATE;
+         // Paper end - get block chunk optimisation
++        this.blockStateWatcher.load(this); // Sakura - implement state watchers and tick scheduler
+     }
+ 
+     public LevelChunk(final ServerLevel level, final ProtoChunk protoChunk, final LevelChunk.@Nullable PostLoadProcessor postLoad) {
+@@ -414,6 +422,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             return null;
+         }
+ 
++        this.blockStateWatcher.blockChange(this.level, pos, state, oldState); // Sakura - implement state watchers and tick scheduler
+         if (!this.level.isClientSide() && (flags & Block.UPDATE_SKIP_ON_PLACE) == 0 && (!this.level.captureBlockStates || newBlock instanceof net.minecraft.world.level.block.BaseEntityBlock)) { // CraftBukkit - Don't place while processing the BlockPlaceEvent, unless it's a BlockContainer. Prevents blocks such as TNT from activating when cancelled.
+             state.onPlace(this.level, pos, oldState, movedByPiston);
+         }

@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samsuik <kfian294ma4@gmail.com>
+Date: Fri, 8 Nov 2024 19:35:49 +0000
+Subject: [PATCH] Optimise check inside blocks and traverse blocks
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 1d45aa3333fd2f80f77e4d09ab0c499ccb77e52b..fa0683b13aa226ab16da4831dbb0f0c083d47d63 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -2122,6 +2122,7 @@ public abstract class Entity
+         if (this.isAffectedByBlocks()) {
+             LongSet visitedBlocks = this.visitedBlocks;
+             final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget = this.mechanicsTarget; // Sakura - configure server mechanics
++            final net.minecraft.world.level.chunk.ChunkAccess[] chunkCache = new net.minecraft.world.level.chunk.ChunkAccess[4]; // Sakura - optimise check inside blocks
+ 
+             for (Entity.Movement movement : movements) {
+                 Vec3 pos = movement.from;
+@@ -2139,20 +2140,25 @@ public abstract class Entity
+                         double axisMove = delta.get(axis);
+                         if (axisMove != 0.0) {
+                             Vec3 to = pos.relative(axis.getPositive(), axisMove);
+-                            final int stepsTaken = this.checkInsideBlocks(pos, to, effectCollector, visitedBlocks, maxMovementIterations);
++                            // Sakura start - optimise check inside blocks
++                            final int stepsTaken = this.checkInsideBlocks(pos, to, effectCollector, visitedBlocks, maxMovementIterations, chunkCache);
+                             if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_9)) {
+                                 maxMovementIterations -= stepsTaken;
+                             }
++                            if (maxMovementIterations <= 0) {
++                                break;
++                            }
++                            // Sakura end - optimise check inside blocks
+                             pos = to;
+                         }
+                     }
+                 } else if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_2)) {
+-                    maxMovementIterations -= this.checkInsideBlocks(movement.from(), movement.to(), effectCollector, visitedBlocks, 16);
++                    maxMovementIterations -= this.checkInsideBlocks(movement.from(), movement.to(), effectCollector, visitedBlocks, 16, chunkCache); // Sakura - optimise check inside blocks
+                 }
+ 
+                 if (maxMovementIterations <= 0 || mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_2)) {
+                     // Sakura end - configure server mechanics
+-                    this.checkInsideBlocks(movement.to(), movement.to(), effectCollector, visitedBlocks, 1);
++                    this.checkInsideBlocks(movement.to(), movement.to(), effectCollector, visitedBlocks, 1, chunkCache); // Sakura - optimise check inside blocks
+                 }
+             }
+ 
+@@ -2165,7 +2171,8 @@ public abstract class Entity
+         final Vec3 to,
+         final InsideBlockEffectApplier.StepBasedCollector effectCollector,
+         final LongSet visitedBlocks,
+-        final int maxMovementIterations
++        final int maxMovementIterations,
++        final net.minecraft.world.level.chunk.@Nullable ChunkAccess[] chunkCache // Sakura - optimise check inside blocks
+     ) {
+         // Sakura start - configure server mechanics
+         final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget = this.mechanicsTarget;
+@@ -2189,6 +2196,7 @@ public abstract class Entity
+             to,
+             deflatedBoundingBoxAtTarget,
+             mechanicsTarget, // Sakura - configure server mechanics
++            maxMovementIterations, // Sakura - optimise check inside blocks
+             (blockIntersection, iteration) -> {
+                 if (!this.isAlive()) {
+                     return false;
+@@ -2199,7 +2207,20 @@ public abstract class Entity
+                 }
+ 
+                 iterations.set(iteration);
+-                BlockState state = this.level().getBlockState(blockIntersection);
++                // Sakura start - optimise check inside blocks
++                final int chunkX = blockIntersection.getX() >> 4;
++                final int chunkZ = blockIntersection.getZ() >> 4;
++                final int chunkKey = ((chunkX << 2) | chunkZ) & 3;
++                net.minecraft.world.level.chunk.ChunkAccess chunk = chunkCache[chunkKey];
++                if (chunk == null || chunk.locX != chunkX || chunk.locZ != chunkZ) {
++                    chunk = this.level().getChunkIfLoadedImmediately(chunkX, chunkZ);
++                    if (chunk == null) {
++                        return true;
++                    }
++                    chunkCache[chunkKey] = chunk;
++                }
++                final BlockState state = chunk.getBlockState(blockIntersection);
++                // Sakura end - optimise check inside blocks
+                 if (state.isAir()) {
+                     if (debugEntityBlockIntersections) {
+                         this.debugBlockIntersection((ServerLevel)this.level(), blockIntersection.immutable(), false, false);
+diff --git a/net/minecraft/world/level/BlockGetter.java b/net/minecraft/world/level/BlockGetter.java
+index 9e7f106bce84f925dbea534b21cf62673ff139b9..e0f0123b7bcf0c802beb96e98573914f64a537a0 100644
+--- a/net/minecraft/world/level/BlockGetter.java
++++ b/net/minecraft/world/level/BlockGetter.java
+@@ -208,7 +208,7 @@ public interface BlockGetter extends LevelHeightAccessor {
+ 
+     static boolean forEachBlockIntersectedBetween(final Vec3 from, final Vec3 to, final AABB aabbAtTarget, final BlockGetter.BlockStepVisitor visitor) {
+         // Sakura start - configure server mechanics
+-        return forEachBlockIntersectedBetween(from, to, aabbAtTarget, me.samsuik.sakura.mechanics.MinecraftMechanicsTarget.latest(), visitor);
++        return forEachBlockIntersectedBetween(from, to, aabbAtTarget, me.samsuik.sakura.mechanics.MinecraftMechanicsTarget.latest(), 16, visitor); // Sakura - optimise check inside blocks
+     }
+ 
+     static boolean forEachBlockIntersectedBetween(
+@@ -216,6 +216,7 @@ public interface BlockGetter extends LevelHeightAccessor {
+         final Vec3 to,
+         final AABB aabbAtTarget,
+         final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget,
++        final int maxMovementIterations,
+         final BlockGetter.BlockStepVisitor visitor
+     ) {
+         Vec3 travel = to.subtract(from);
+@@ -223,8 +224,7 @@ public interface BlockGetter extends LevelHeightAccessor {
+             ? 1.0E-5F
+             : 0.99999F;
+         if (travel.lengthSqr() < Mth.square(movedThreshold) || mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_2)) {
+-            // Sakura end - configure server mechanics
+-            for (BlockPos blockPos : BlockPos.betweenClosed(aabbAtTarget)) {
++            for (final BlockPos blockPos : me.samsuik.sakura.utils.SimpleBlockPosIterator.iterable(aabbAtTarget)) { // Sakura - optimise check inside blocks
+                 if (!visitor.visit(blockPos, 0)) {
+                     return false;
+                 }
+@@ -232,11 +232,25 @@ public interface BlockGetter extends LevelHeightAccessor {
+ 
+             return true;
+         } else {
++            // Sakura start - optimise check inside blocks
++            final boolean xZero = travel.x() == 0.0;
++            final boolean yZero = travel.y() == 0.0;
++            final boolean zZero = travel.z() == 0.0;
++            if (xZero && yZero || yZero && zZero || xZero && zZero) {
++                final int maxMovement = Math.max(maxMovementIterations, 1);
++                for (final BlockPos blockPos : me.samsuik.sakura.utils.SimpleBlockPosIterator.traverseBoundsInDirection(travel, aabbAtTarget, maxMovement)) {
++                    if (!visitor.visit(blockPos, 0)) {
++                        return false;
++                    }
++                }
++                return true;
++            }
++            // Sakura end - optimise check inside blocks
+             LongSet visitedBlocks = new LongOpenHashSet();
+ 
+             // Sakura start - configure server mechanics
+             if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_9)) {
+-                for (BlockPos blockPos : BlockPos.betweenCornersInDirection(aabbAtTarget.move(travel.scale(-1.0)), travel)) {
++                for (BlockPos blockPos : me.samsuik.sakura.utils.SimpleBlockPosIterator.iterable(aabbAtTarget.move(travel.scale(-1.0)))) { // Sakura - optimise check inside blocks
+                     if (!visitor.visit(blockPos, 0)) {
+                         return false;
+                     }
+@@ -254,7 +268,7 @@ public interface BlockGetter extends LevelHeightAccessor {
+                 return false;
+             }
+ 
+-            for (BlockPos blockPos : BlockPos.betweenCornersInDirection(aabbAtTarget, travel)) {
++            for (BlockPos blockPos : me.samsuik.sakura.utils.SimpleBlockPosIterator.iterable(aabbAtTarget)) { // Sakura - optimise check inside blocks
+                 if (visitedBlocks.add(blockPos.asLong()) && !visitor.visit(blockPos, iterations + 1)) {
+                     return false;
+                 }
