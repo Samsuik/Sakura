@@ -54,21 +54,21 @@ public final class WorldConfiguration extends ConfigurationPart {
             For cannon testing servers it's recommended that merging is disabled
             or there's a plugin using the Sakura API to toggle it.
             
-            * 'NONE'
-              - Disables entity merging
-            * 'STRICT'
-              - Merges sequential entities together with the same position and state.
-              - This is a safe option intended as a fallback in case there are any
-              - issues with the more aggressive merge levels.
-            * 'LENIENT'
-              - Merges entities in any order with the same position and state.
-              - Since entities can merge in any order this allows entities to be merged
-              - together before being shoved around by pistons or tnt, which helps
-              - significantly reduce explosion and piston lag in cannons.
-            * 'SPAWN'
-              - For the first 10 cannons of a cannon firing this is identical to LENIENT merging,
-              - after that entities have a high chance to immediately merge on spawn.
-              - There's randomness to discourage people abusing merging to make faster cannons."""
+            - `NONE`
+              Disables entity merging
+            - `STRICT`
+              Merges sequential entities together with the same position and state.
+              This is a safe option intended as a fallback in case there are any
+              issues with the more aggressive merge levels.
+            - `LENIENT`
+              Merges entities in any order with the same position and state.
+              Since entities can merge in any order this allows entities to be merged
+              together before being shoved around by pistons or tnt, which helps
+              significantly reduce explosion and piston lag in cannons.
+            - `SPAWN`
+              For the first 10 cannons of a cannon firing this setting is identical to `LENIENT`
+              merging, afterwards there's a high chance for entities to merge on spawn.
+              There's randomness to discourage people abusing merging to make faster cannons."""
         )
         public MergeLevel mergeLevel = MergeLevel.LENIENT;
         public boolean tntAndSandAffectedByBubbleColumns = true;
@@ -157,13 +157,13 @@ public final class WorldConfiguration extends ConfigurationPart {
             @Comment("""
                 If no blocks that can be destroyed have been found in the last 12 explosions
                 then explosions will no longer attempt to destroy blocks.
-                Requires batch-explosions to be enabled."""
+                Requires `batch-explosions` to be enabled."""
             )
             public boolean avoidRedundantBlockSearches = false;
             @Comment("""
                 Reuse the block cache across explosions.
                 This is incompatible with plugins that modify blocks during the explosion event.
-                Requires batch-explosions to be enabled."""
+                Requires `batch-explosions` to be enabled."""
             )
             public boolean reuseBlockCacheAcrossExplosions = false;
             @Comment("""
@@ -174,7 +174,7 @@ public final class WorldConfiguration extends ConfigurationPart {
                 If the entity is determined to be partially obscured then the
                 remaining raycasts are performed to match vanilla behaviour.
    
-                Requires batch-explosions to be enabled."""
+                Requires `batch-explosions` to be enabled."""
             )
             public boolean reduceExposureRaycasts = false;
 
@@ -221,9 +221,9 @@ public final class WorldConfiguration extends ConfigurationPart {
             
             There are a lot of setting here you can change, but to simplify
             things, there are three main mechanic sets used across servers:
-            * 'Vanilla'
-            * 'Modern' - Like vanilla but with QOL improvements for cannoners
-            * 'Legacy' - 1.8 like mechanics, incompatible with modern cannons
+            - `Vanilla`
+            - `Modern` - Like vanilla but with QOL improvements for cannoners
+            - `Legacy` - 1.8 like mechanics, incompatible with modern cannons
             
             If you want to use one of these mechanic sets, each config option
             in this section has a comment listing the corresponding values."""
@@ -232,23 +232,23 @@ public final class WorldConfiguration extends ConfigurationPart {
         public final class Mechanics extends ConfigurationPart {
             @Comment("""
                 Modifies the TNT spawn velocity
-                * 'ALL' - Vanilla behaviour
-                * 'Y' - Tnt has Y velocity upon spawning.
-                * 'NONE' - Tnt does not have any velocity upon spawning.
+                - `ALL` - Vanilla behaviour
+                - `Y` - Tnt has Y velocity upon spawning.
+                - `NONE` - Tnt does not have any velocity upon spawning.
                 
                 Mechanic Sets:
-                * 'Vanilla': 'ALL'
-                * 'Modern': 'NONE'
-                * 'Legacy': 'Y'"""
+                - `Vanilla` - `ALL`
+                - `Modern` - `NONE`
+                - `Legacy` - `Y`"""
             )
             public TntSpread tntSpread = TntSpread.ALL;
             @Comment("""
                 Whether TNT can flow in water
 
                 Mechanic Sets:
-                * 'Vanilla': true
-                * 'Modern': false
-                * 'Legacy': false"""
+                - `Vanilla`: `true`
+                - `Modern`: `false`
+                - `Legacy`: `false`"""
             )
             public boolean tntFlowsInWater = true;
             @Comment("""
@@ -259,9 +259,9 @@ public final class WorldConfiguration extends ConfigurationPart {
                 the wall.
 
                 Mechanic Sets:
-                * 'Vanilla': false
-                * 'Modern': true
-                * 'Legacy': true"""
+                - `Vanilla` - `false`
+                - `Modern` - `true`
+                - `Legacy` - `true`"""
             )
             public boolean heightParity = false;
             @Comment("""
@@ -270,9 +270,9 @@ public final class WorldConfiguration extends ConfigurationPart {
                 them inside blocks.
                 
                 Mechanic Sets:
-                * 'Vanilla': false
-                * 'Modern': true
-                * 'Legacy': true"""
+                - `Vanilla` - `false`
+                - `Modern` - `true`
+                - `Legacy` - `true`"""
             )
             public boolean floatingPointFix = false;
             @Comment("""
@@ -280,15 +280,15 @@ public final class WorldConfiguration extends ConfigurationPart {
                 other forks. All versions from 1.8.2 are supported.
                 
                 There are two special version modes:
-                * 'latest' - always uses the latest version if you want to stay up to date
-                * 'legacy' - replicates 1.8.8 paper behaviour with `fix-cannons` enabled
+                - `latest` - always uses the latest version if you want to stay up to date
+                - `legacy` - replicates 1.8.8 paper behaviour with `fix-cannons` enabled
                 
-                Server Types: ['vanilla', 'spigot', 'paper', 'sake']
+                Server Types: [`vanilla`, `spigot`, `paper`, `sake`]
                 
                 Mechanic Sets:
-                * 'Vanilla': 'latest'
-                * 'Modern': 'latest'
-                * 'Legacy': 'legacy'"""
+                - `Vanilla` - `latest`
+                - `Modern` - `latest`
+                - `Legacy` - `legacy`"""
             )
             public MinecraftMechanicsTarget mechanicsTarget = MinecraftMechanicsTarget.latest();
             @Comment("""
@@ -296,9 +296,9 @@ public final class WorldConfiguration extends ConfigurationPart {
                 This hurts performance in Sakura, and breaks OSRB's and bedrock level cannons.
                 
                 Mechanic Sets:
-                * 'Vanilla': false
-                * 'Modern': false
-                * 'Legacy': true"""
+                - `Vanilla` - `false`
+                - `Modern` - `false`
+                - `Legacy` - `true`"""
             )
             public boolean brokenPaperExplosionBehaviour = false;
 
@@ -359,7 +359,7 @@ public final class WorldConfiguration extends ConfigurationPart {
 
             @Comment(
                 "A cooldown for the lunge enchantment in milliseconds.\n" +
-                "'disabled' disables the lunge enchantment, 0 is for no delay (vanilla)."
+                "`disabled` disables the lunge enchantment, 0 is for no delay (vanilla)."
             )
             public IntOr.Disabled lungeCooldown = new IntOr.Disabled(OptionalInt.of(0));
 
@@ -427,7 +427,7 @@ public final class WorldConfiguration extends ConfigurationPart {
 
     public Entity entity;
     public final class Entity extends ConfigurationPart {
-        @Comment("Disables the 'awareness' of mobs when they spawn. This is permanent, any mobs spawned will remain unaware.")
+        @Comment("Disables the awareness of mobs when they spawn. This is permanent, any mobs spawned will remain unaware.")
         public boolean disableMobAi = false;
         public boolean waterSensitivity = true;
         public boolean instantDeathAnimation = false;
