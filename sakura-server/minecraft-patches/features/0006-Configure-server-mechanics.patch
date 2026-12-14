@@ -1363,7 +1363,7 @@ index a6a2b1295038a3580ebee16b5421857345f72a37..25b2884735568bf6da6a25f58a892364
          PrimedTnt tnt = new PrimedTnt(level, event.getVelocity().getX(), event.getVelocity().getY(), event.getVelocity().getZ(), null); // CraftBukkit
          level.addFreshEntity(tnt);
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..b8d1cb6e7a2978f0134b6ab8ca60fd1ce0e1f928 100644
+index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254d455eab2 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -572,6 +572,13 @@ public abstract class Entity
@@ -1566,6 +1566,15 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..b8d1cb6e7a2978f0134b6ab8ca60fd1c
                          if (insideBlock) {
                              try {
                                  boolean isPrecise = movedFar || deflatedBoundingBoxAtTarget.intersects(blockIntersection);
+@@ -2122,7 +2175,7 @@ public abstract class Entity
+     }
+ 
+     protected void onInsideBlock(final BlockState state, final BooleanSupplier centerInsideBlock) {
+-        if (state.is(BlockTags.FALL_DAMAGE_RESETTING) && centerInsideBlock.getAsBoolean()) {
++        if (this.mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v26_4) && state.is(BlockTags.FALL_DAMAGE_RESETTING) && centerInsideBlock.getAsBoolean()) { // Sakura - configure server mechanics
+             this.resetFallDistance();
+         }
+     }
 diff --git a/net/minecraft/world/entity/item/FallingBlockEntity.java b/net/minecraft/world/entity/item/FallingBlockEntity.java
 index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c8a499792 100644
 --- a/net/minecraft/world/entity/item/FallingBlockEntity.java
