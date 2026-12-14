@@ -18,11 +18,13 @@ import me.samsuik.sakura.configuration.transformation.ConfigurationTransformatio
 import me.samsuik.sakura.mechanics.MinecraftMechanicsTarget;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -88,8 +90,8 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
     }
 
     @Override
-    protected ObjectMapper.Factory.Builder createGlobalObjectMapperFactoryBuilder() {
-        return defaultGlobalFactoryBuilder(super.createGlobalObjectMapperFactoryBuilder());
+    protected ObjectMapper.Factory.Builder createGlobalObjectMapperFactoryBuilder(final ContextMap contextMap) {
+        return defaultGlobalFactoryBuilder(super.createGlobalObjectMapperFactoryBuilder(contextMap));
     }
 
     private static ObjectMapper.Factory.Builder defaultGlobalFactoryBuilder(final ObjectMapper.Factory.Builder builder) {
@@ -191,22 +193,18 @@ public final class SakuraConfigurations extends Configurations<GlobalConfigurati
             this.initializeGlobalConfiguration(this.createGlobalContextMap(server).build(), reloader(this.globalConfigClass, GlobalConfiguration.get()));
             this.initializeWorldDefaultsConfiguration(server.registryAccess());
             for (final ServerLevel level : server.getAllLevels()) {
-                this.createWorldConfig(createWorldContextMap(level, server), reloader(this.worldConfigClass, level.sakuraConfig()));
+                this.createWorldConfig(createWorldContextMap(server, level.dimension()), reloader(this.worldConfigClass, level.sakuraConfig()));
             }
         } catch (Exception ex) {
             throw new RuntimeException("Could not reload sakura configuration files", ex);
         }
     }
 
-    private static ContextMap createWorldContextMap(final ServerLevel level, final DedicatedServer server) {
-        return createWorldContextMap(server.storageSource.getDimensionPath(level.dimension()), level.dimension().identifier(), level.registryAccess());
-    }
-
-    public static ContextMap createWorldContextMap(final Path worldPath, final Identifier worldIdentifier, final RegistryAccess registryAccess) {
+    public static ContextMap createWorldContextMap(final MinecraftServer server, final ResourceKey<Level> dimension) {
         return ContextMap.builder()
-            .put(WORLD_DIRECTORY, worldPath)
-            .put(WORLD_KEY, worldIdentifier)
-            .put(REGISTRY_ACCESS, registryAccess)
+            .put(WORLD_DIRECTORY, server.storageSource.getDimensionPath(dimension))
+            .put(WORLD_KEY, dimension.identifier())
+            .put(REGISTRY_ACCESS, server.registryAccess())
             .build();
     }
 
