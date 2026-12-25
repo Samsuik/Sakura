@@ -87,7 +87,7 @@ index 11d4f2d5caba52b492b8e130faa4701f3980b0f1..c8e66d630b239a5bc5e886192ecf2c8d
                                                  continue;
                                              }
 diff --git a/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java b/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
-index 87dac006e4114b9b00a9a31a1600040443de3d87..eeb01666174c6f3e0269d3a05a03e373ad58f0b8 100644
+index 87dac006e4114b9b00a9a31a1600040443de3d87..0744721d98dfb12352fca611c87781406d4238c0 100644
 --- a/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
 +++ b/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
 @@ -322,11 +322,19 @@ public abstract class SpecialisedExplosion<E extends Entity & SakuraEntity> exte
@@ -96,7 +96,7 @@ index 87dac006e4114b9b00a9a31a1600040443de3d87..eeb01666174c6f3e0269d3a05a03e373
              double x = entity.getX() - explosionPos.x;
 -            double y = (entity instanceof PrimedTnt ? entity.getY() : entity.getEyeY()) - explosionPos.y;
 +            // Sakura start - configure server mechanics
-+            double y = entity.getEyeY() - explosionPos.y;
++            double y = entity.sakura$explosionY() - explosionPos.y;
              double z = entity.getZ() - explosionPos.z;
              double distance = Math.sqrt(x * x + y * y + z * z);
  
@@ -1366,10 +1366,10 @@ index a6a2b1295038a3580ebee16b5421857345f72a37..25b2884735568bf6da6a25f58a892364
          PrimedTnt tnt = new PrimedTnt(level, event.getVelocity().getX(), event.getVelocity().getY(), event.getVelocity().getZ(), null); // CraftBukkit
          level.addFreshEntity(tnt);
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254d455eab2 100644
+index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..7096144fd78a48c1b4f203896ddc4206d47ecc9e 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -572,6 +572,13 @@ public abstract class Entity
+@@ -572,6 +572,17 @@ public abstract class Entity
          return this.deltaMovement;
      }
      // Sakura end - optimise cannon entities
@@ -1379,11 +1379,15 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
 +    public final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget mechanicsTarget() {
 +        return this.mechanicsTarget;
 +    }
++
++    public double sakura$explosionY() {
++        return this.getEyeY();
++    }
 +    // Sakura end - configure server mechanics
  
      public Entity(final EntityType<?> type, final Level level) {
          this.type = type;
-@@ -1132,7 +1139,7 @@ public abstract class Entity
+@@ -1132,7 +1143,7 @@ public abstract class Entity
      }
  
      protected void checkSupportingBlock(final boolean onGround, final @Nullable Vec3 movement) {
@@ -1392,7 +1396,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
              AABB boundingBox = this.getBoundingBox();
              AABB testArea = new AABB(boundingBox.minX, boundingBox.minY - 1.0E-6, boundingBox.minZ, boundingBox.maxX, boundingBox.minY, boundingBox.maxZ);
              Optional<BlockPos> supportingBlock = this.level.findSupportingBlock(this, testArea);
-@@ -1193,7 +1200,10 @@ public abstract class Entity
+@@ -1193,7 +1204,10 @@ public abstract class Entity
              this.verticalCollisionBelow = false;
              this.minorHorizontalCollision = false;
          } else {
@@ -1404,7 +1408,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
                  delta = this.limitPistonMovement(delta);
                  // Paper start - EAR 2
                  this.activatedTick = Math.max(this.activatedTick, net.minecraft.server.MinecraftServer.currentTick + 20);
-@@ -1207,7 +1217,7 @@ public abstract class Entity
+@@ -1207,7 +1221,7 @@ public abstract class Entity
              ProfilerFiller profiler = Profiler.get();
              profiler.push("move");
              if (this.stuckSpeedMultiplier.lengthSqr() > 1.0E-7) {
@@ -1413,7 +1417,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
                      delta = delta.multiply(this.stuckSpeedMultiplier);
                  }
  
-@@ -1225,11 +1235,21 @@ public abstract class Entity
+@@ -1225,11 +1239,21 @@ public abstract class Entity
              delta = this.maybeBackOffFromEdge(delta, moverType);
              Vec3 movement = this.collide(delta);
              double movementLength = movement.lengthSqr();
@@ -1439,7 +1443,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
                  this.recordMovement(moverType, movement);
              }
  
-@@ -1253,9 +1273,17 @@ public abstract class Entity
+@@ -1253,9 +1277,17 @@ public abstract class Entity
  
              BlockPos effectPos = this.getOnPosLegacy();
              BlockState effectState = this.level().getBlockState(effectPos);
@@ -1459,7 +1463,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
  
              // CraftBukkit start
              if (this.horizontalCollision && this.getBukkitEntity() instanceof org.bukkit.entity.Vehicle) {
-@@ -1416,7 +1444,7 @@ public abstract class Entity
+@@ -1416,7 +1448,7 @@ public abstract class Entity
          this.finalMovementsThisTick.clear();
          this.finalMovementsThisTick.addAll(this.movementThisTick);
          this.movementThisTick.clear();
@@ -1468,7 +1472,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
              this.finalMovementsThisTick.add(new Entity.Movement(this.oldPosition(), this.position()));
          } else if (this.finalMovementsThisTick.getLast().to.distanceToSqr(this.position()) > 9.9999994E-11F) {
              this.finalMovementsThisTick.add(new Entity.Movement(this.finalMovementsThisTick.getLast().to, this.position()));
-@@ -1711,7 +1739,7 @@ public abstract class Entity
+@@ -1711,7 +1743,7 @@ public abstract class Entity
          double y = movement.y;
          double z = movement.z;
  
@@ -1477,7 +1481,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
          if (y != 0.0) {
              y = this.scanY(currentBox, y, collisionsVoxel, collisionsBB);
              if (y != 0.0) {
-@@ -1845,7 +1873,7 @@ public abstract class Entity
+@@ -1845,7 +1877,7 @@ public abstract class Entity
              ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER, null
          );
          potentialCollisionsBB.addAll(entityAABBs);
@@ -1486,7 +1490,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
  
          final boolean collidedX = collided.x != movement.x;
          final boolean collidedY = collided.y != movement.y;
-@@ -1993,25 +2021,37 @@ public abstract class Entity
+@@ -1993,25 +2025,37 @@ public abstract class Entity
      private void checkInsideBlocks(final List<Entity.Movement> movements, final InsideBlockEffectApplier.StepBasedCollector effectCollector) {
          if (this.isAffectedByBlocks()) {
              LongSet visitedBlocks = this.visitedBlocks;
@@ -1529,7 +1533,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
                      this.checkInsideBlocks(movement.to(), movement.to(), effectCollector, visitedBlocks, 1);
                  }
              }
-@@ -2027,8 +2067,20 @@ public abstract class Entity
+@@ -2027,8 +2071,20 @@ public abstract class Entity
          final LongSet visitedBlocks,
          final int maxMovementIterations
      ) {
@@ -1552,7 +1556,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
          boolean debugEntityBlockIntersections = this.level instanceof ServerLevel serverLevel
              && serverLevel.getServer().debugSubscribers().hasAnySubscriberFor(DebugSubscriptions.ENTITY_BLOCK_INTERSECTIONS);
          AtomicInteger iterations = new AtomicInteger();
-@@ -2036,6 +2088,7 @@ public abstract class Entity
+@@ -2036,6 +2092,7 @@ public abstract class Entity
              from,
              to,
              deflatedBoundingBoxAtTarget,
@@ -1560,7 +1564,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
              (blockIntersection, iteration) -> {
                  if (!this.isAlive()) {
                      return false;
-@@ -2059,7 +2112,7 @@ public abstract class Entity
+@@ -2059,7 +2116,7 @@ public abstract class Entity
                          || this.collidedWithShapeMovingFrom(from, to, intersectShape.move(new Vec3(blockIntersection)).toAabbs());
                      FluidState fluidState = state.getFluidState();
                      boolean insideFluid = this.collidedWithFluid(fluidState, blockIntersection, from, to);
@@ -1569,7 +1573,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
                          if (insideBlock) {
                              try {
                                  boolean isPrecise = movedFar || deflatedBoundingBoxAtTarget.intersects(blockIntersection);
-@@ -2122,7 +2175,7 @@ public abstract class Entity
+@@ -2122,7 +2179,7 @@ public abstract class Entity
      }
  
      protected void onInsideBlock(final BlockState state, final BooleanSupplier centerInsideBlock) {
@@ -1728,7 +1732,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..531a7ece1e8a33715e404b1474460ea3
          }
      }
 diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
-index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee078db64c 100644
+index dc5e9d9aab83ec2527803b377acf8795813af7b8..bfa7e82cc847e8b118c0984f06a588ac901dbab4 100644
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
 @@ -83,6 +83,16 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
@@ -1748,7 +1752,7 @@ index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee
      }
      // Sakura end - configure cannon mechanics
      // Sakura start - optimise cannon entities
-@@ -134,8 +144,24 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -134,8 +144,29 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
      public final void sakura$synchroniseEntity(final PrimedTnt otherTnt) {
          this.pushedByFluid = otherTnt.pushedByFluid;
          this.heightLimit = otherTnt.heightLimit;
@@ -1759,6 +1763,11 @@ index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee
      }
      // Sakura end - optimise explosions
 +    // Sakura start - configure server mechanics
++    @Override
++    public final double sakura$explosionY() {
++        return this.mechanicsTarget.isLegacy() ? this.getEyeY() : this.getY();
++    }
++
 +    @Override
 +    public final double distanceToSqr(final net.minecraft.world.phys.Vec3 pos) {
 +        if (!this.mechanicsTarget.isLegacy()) {
@@ -1773,7 +1782,7 @@ index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee
  
      public PrimedTnt(final EntityType<? extends PrimedTnt> type, final Level level) {
          super(type, level);
-@@ -174,7 +200,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -174,7 +205,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
  
      @Override
      public double getDefaultGravity() {
@@ -1782,7 +1791,7 @@ index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee
      }
  
      @Override
-@@ -182,22 +208,40 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -182,22 +213,40 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
          // Sakura - remove max tnt per tick
          this.handlePortal();
          this.applyGravity();
@@ -1827,7 +1836,7 @@ index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee
              // CraftBukkit start - Need to reverse the order of the explosion and the entity death so we have a location for the event
              //this.discard();
              if (!this.level().isClientSide()) {
-@@ -243,7 +287,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -243,7 +292,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
                      Explosion.getDefaultDamageSource(this.level(), this),
                      this.usedPortal ? USED_PORTAL_DAMAGE_CALCULATOR : null,
                      this.getX(),
@@ -1906,7 +1915,7 @@ index f1a300498c12a0824bba8063d963e03482417349..6c645d37a429832f44af7e66a14fb8fb
      protected Level(
          final WritableLevelData levelData,
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
-index 5f11a458c6b11a5ca047746a685269e48ea98cbe..64d9676c3724b1c2bf6ef33bab93b3fe3b1f3fc4 100644
+index 5f11a458c6b11a5ca047746a685269e48ea98cbe..d1b0f5bc8f118c66de003a527320a6d7ce098ade 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
 @@ -346,6 +346,25 @@ public class ServerExplosion implements Explosion {
@@ -1980,17 +1989,16 @@ index 5f11a458c6b11a5ca047746a685269e48ea98cbe..64d9676c3724b1c2bf6ef33bab93b3fe
                      break;
                  }
                  final BlockState iblockdata = cachedBlock.blockState;
-@@ -578,8 +618,28 @@ public class ServerExplosion implements Explosion {
+@@ -578,8 +618,27 @@ public class ServerExplosion implements Explosion {
                  if (!entity.ignoreExplosion(this)) {
                      double dist = Math.sqrt(entity.distanceToSqr(explosionPos)) / doubleRadius; // Sakura - optimise explosions
                      if (!(dist > 1.0)) {
 -                        Vec3 entityOrigin = entity instanceof PrimedTnt ? entity.position() : entity.getEyePosition();
 -                        Vec3 direction = entityOrigin.subtract(explosionPos).normalize(); // Sakura - optimise explosions
 +                        // Sakura start - configure server mechanics
-+                        Vec3 entityOrigin = entity instanceof PrimedTnt && !this.mechanicsTarget.isLegacy() ? entity.position() : entity.getEyePosition();
-+                        final double dirX = entityOrigin.x - explosionPos.x;
-+                        final double dirY = entityOrigin.y - explosionPos.y;
-+                        final double dirZ = entityOrigin.z - explosionPos.z;
++                        final double dirX = entity.getX() - explosionPos.x;
++                        final double dirY = entity.sakura$explosionY() - explosionPos.y;
++                        final double dirZ = entity.getZ() - explosionPos.z;
 +                        double magnitude = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
 +
 +                        if (this.mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_17)) {
@@ -2011,7 +2019,7 @@ index 5f11a458c6b11a5ca047746a685269e48ea98cbe..64d9676c3724b1c2bf6ef33bab93b3fe
                          boolean shouldDamageEntity = this.damageCalculator.shouldDamageEntity(this, entity);
                          float knockbackMultiplier = this.damageCalculator.getKnockbackMultiplier(entity);
                          float exposure = !shouldDamageEntity && knockbackMultiplier == 0.0F ? 0.0F : this.getBlockDensity(explosionPos, entity); // Sakura - optimise explosions // Paper - Optimize explosions
-@@ -850,12 +910,12 @@ public class ServerExplosion implements Explosion {
+@@ -850,12 +909,12 @@ public class ServerExplosion implements Explosion {
      // Paper start - Optimize explosions
      protected float getBlockDensity(Vec3 center, Entity entity) {
          if (!this.brokenPaperBehaviour) { // Sakura - broken paper explosion behaviour
