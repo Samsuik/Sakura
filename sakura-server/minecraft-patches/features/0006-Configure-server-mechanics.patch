@@ -1723,7 +1723,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
          }
      }
 diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
-index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..2f92823dee61f60f70c7d86344b00a1d3d370715 100644
+index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..292ad860f8427e5e3c9f16c28658d89ebab834c9 100644
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
 @@ -83,6 +83,16 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
@@ -1776,7 +1776,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..2f92823dee61f60f70c7d86344b00a1d
      }
  
      @Override
-@@ -175,22 +202,42 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -175,22 +202,40 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
          // Sakura - remove max tnt per tick
          this.handlePortal();
          this.applyGravity();
@@ -1800,12 +1800,10 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..2f92823dee61f60f70c7d86344b00a1d
          // Paper end - Configurable TNT height nerf
 -        this.setDeltaMovement(this.getDeltaMovement().scale(this.getAirDrag()));
 +        // Sakura start - configure server mechanics
-+        if (mechanicsTarget.atLeast(me.samsuik.sakura.mechanics.MechanicVersion.v1_12)) {
-+            final double drag = mechanicsTarget.between(me.samsuik.sakura.mechanics.MechanicVersion.v1_14, me.samsuik.sakura.mechanics.MechanicVersion.v26_2)
-+                ? 0.98
-+                : this.getAirDrag();
-+            this.setDeltaMovement(this.getDeltaMovement().scale(drag));
-+        }
++        final double drag = mechanicsTarget.between(me.samsuik.sakura.mechanics.MechanicVersion.v1_14, me.samsuik.sakura.mechanics.MechanicVersion.v26_2)
++            ? 0.98
++            : this.getAirDrag();
++        this.setDeltaMovement(this.getDeltaMovement().scale(drag));
 +
          if (this.onGround()) {
 -            this.setDeltaMovement(this.getDeltaMovement().multiply(0.7, -0.5, 0.7));
@@ -1823,7 +1821,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..2f92823dee61f60f70c7d86344b00a1d
              // CraftBukkit start - Need to reverse the order of the explosion and the entity death so we have a location for the event
              //this.discard();
              if (!this.level().isClientSide()) {
-@@ -236,7 +283,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -236,7 +281,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
                      Explosion.getDefaultDamageSource(this.level(), this),
                      this.usedPortal ? USED_PORTAL_DAMAGE_CALCULATOR : null,
                      this.getX(),
