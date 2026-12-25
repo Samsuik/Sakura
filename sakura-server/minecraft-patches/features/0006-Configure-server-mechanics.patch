@@ -87,19 +87,10 @@ index 11d4f2d5caba52b492b8e130faa4701f3980b0f1..c8e66d630b239a5bc5e886192ecf2c8d
                                                  continue;
                                              }
 diff --git a/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java b/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
-index 87dac006e4114b9b00a9a31a1600040443de3d87..a2e362759c89f189d6132fb9683122fd4dff1bc8 100644
+index 87dac006e4114b9b00a9a31a1600040443de3d87..eeb01666174c6f3e0269d3a05a03e373ad58f0b8 100644
 --- a/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
 +++ b/me/samsuik/sakura/explosion/specialised/SpecialisedExplosion.java
-@@ -11,6 +11,8 @@ import me.samsuik.sakura.entity.EntityState;
- import me.samsuik.sakura.entity.SakuraEntity;
- import me.samsuik.sakura.entity.SakuraEntityController;
- import me.samsuik.sakura.explosion.density.*;
-+import me.samsuik.sakura.mechanics.MechanicVersion;
-+import me.samsuik.sakura.mechanics.MinecraftMechanicsTarget;
- import me.samsuik.sakura.utils.AABBUtil;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
-@@ -322,11 +324,19 @@ public abstract class SpecialisedExplosion<E extends Entity & SakuraEntity> exte
+@@ -322,11 +322,19 @@ public abstract class SpecialisedExplosion<E extends Entity & SakuraEntity> exte
          double distanceFromBottom = Math.sqrt(entity.distanceToSqr(explosionPos)) / radius;
          if (distanceFromBottom <= 1.0) {
              double x = entity.getX() - explosionPos.x;
@@ -110,9 +101,9 @@ index 87dac006e4114b9b00a9a31a1600040443de3d87..a2e362759c89f189d6132fb9683122fd
              double distance = Math.sqrt(x * x + y * y + z * z);
  
 -            if (distance >= 1.0e-5) {
-+            final MinecraftMechanicsTarget target = this.mechanicsTarget;
-+            if (distance >= 1.0e-5 || distance != 0.0 && target.before(MechanicVersion.v1_21_9)) {
-+                if (target.before(MechanicVersion.v1_17)) {
++            final me.samsuik.sakura.mechanics.MinecraftMechanicsTarget target = this.mechanicsTarget;
++            if (distance >= 1.0e-5 || distance != 0.0 && target.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_21_9)) {
++                if (target.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_17)) {
 +                    distanceFromBottom = (float) distanceFromBottom;
 +                    distance = (float) distance;
 +                }
@@ -121,7 +112,7 @@ index 87dac006e4114b9b00a9a31a1600040443de3d87..a2e362759c89f189d6132fb9683122fd
                  x /= distance;
                  y /= distance;
                  z /= distance;
-@@ -421,9 +431,10 @@ public abstract class SpecialisedExplosion<E extends Entity & SakuraEntity> exte
+@@ -421,9 +429,10 @@ public abstract class SpecialisedExplosion<E extends Entity & SakuraEntity> exte
          // For now, we only support skipping ray casts on the edges for block-like entities
          if (!level.sakuraConfig().cannons.explosion.reduceExposureRaycasts
              || obstruction != null
@@ -134,24 +125,15 @@ index 87dac006e4114b9b00a9a31a1600040443de3d87..a2e362759c89f189d6132fb9683122fd
  
          final CollisionUtil.LazyEntityCollisionContext context = new CollisionUtil.LazyEntityCollisionContext(entity);
 diff --git a/me/samsuik/sakura/explosion/specialised/TntExplosion.java b/me/samsuik/sakura/explosion/specialised/TntExplosion.java
-index 730927c3b394bd1ca2d45114ed8e639cae1e5909..b3549e69680aad0230f7396ace3f910272f0c946 100644
+index de1a0a734ef91db0f0f95e051b5e9b89bb51c00c..f4e6a96bae539a7fe62be5bc56834f2b067beff1 100644
 --- a/me/samsuik/sakura/explosion/specialised/TntExplosion.java
 +++ b/me/samsuik/sakura/explosion/specialised/TntExplosion.java
-@@ -1,5 +1,8 @@
- package me.samsuik.sakura.explosion.specialised;
- 
-+import me.samsuik.sakura.entity.EntityState;
-+import me.samsuik.sakura.entity.SakuraEntityController;
-+import me.samsuik.sakura.mechanics.ExplosionBehaviour;
- import net.minecraft.server.level.ServerLevel;
- import net.minecraft.world.damagesource.DamageSource;
- import net.minecraft.world.entity.EntityTypes;
-@@ -28,7 +31,7 @@ public final class TntExplosion extends SpecialisedExplosion<PrimedTnt> {
+@@ -30,7 +30,7 @@ public final class TntExplosion extends SpecialisedExplosion<PrimedTnt> {
      protected Vec3 explosionPosition(final PrimedTnt explodingEntity) {
          return new Vec3(
              explodingEntity.getX(),
 -            explodingEntity.getY(0.0625),
-+            ExplosionBehaviour.getY(explodingEntity), // Sakura - configure server mechanics
++            me.samsuik.sakura.mechanics.ExplosionBehaviour.getY(explodingEntity), // Sakura - configure server mechanics
              explodingEntity.getZ()
          );
      }
@@ -1746,7 +1728,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..531a7ece1e8a33715e404b1474460ea3
          }
      }
 diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
-index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4547bd42a 100644
+index dc5e9d9aab83ec2527803b377acf8795813af7b8..9852bb28aad20582f567690c6a74c2ee078db64c 100644
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
 @@ -83,6 +83,16 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
@@ -1766,16 +1748,17 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4
      }
      // Sakura end - configure cannon mechanics
      // Sakura start - optimise cannon entities
-@@ -129,6 +139,23 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
-         return this.sakura$collide(movement);
+@@ -134,8 +144,24 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+     public final void sakura$synchroniseEntity(final PrimedTnt otherTnt) {
+         this.pushedByFluid = otherTnt.pushedByFluid;
+         this.heightLimit = otherTnt.heightLimit;
++        // Sakura start - configure server mechanics
++        this.mechanicsTarget = otherTnt.mechanicsTarget;
++        this.eyeHeight = otherTnt.eyeHeight;
++        // Sakura end - configure server mechanics
      }
-     // Sakura end - optimise cannon entity movement
+     // Sakura end - optimise explosions
 +    // Sakura start - configure server mechanics
-+    @Override
-+    public final double getEyeY() {
-+        return this.mechanicsTarget.isLegacy() ? super.getEyeY() : this.getY();
-+    }
-+
 +    @Override
 +    public final double distanceToSqr(final net.minecraft.world.phys.Vec3 pos) {
 +        if (!this.mechanicsTarget.isLegacy()) {
@@ -1790,7 +1773,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4
  
      public PrimedTnt(final EntityType<? extends PrimedTnt> type, final Level level) {
          super(type, level);
-@@ -167,7 +194,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -174,7 +200,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
  
      @Override
      public double getDefaultGravity() {
@@ -1799,7 +1782,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4
      }
  
      @Override
-@@ -175,22 +202,40 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -182,22 +208,40 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
          // Sakura - remove max tnt per tick
          this.handlePortal();
          this.applyGravity();
@@ -1844,7 +1827,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4
              // CraftBukkit start - Need to reverse the order of the explosion and the entity death so we have a location for the event
              //this.discard();
              if (!this.level().isClientSide()) {
-@@ -236,7 +281,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+@@ -243,7 +287,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
                      Explosion.getDefaultDamageSource(this.level(), this),
                      this.usedPortal ? USED_PORTAL_DAMAGE_CALCULATOR : null,
                      this.getX(),
@@ -1923,7 +1906,7 @@ index f1a300498c12a0824bba8063d963e03482417349..6c645d37a429832f44af7e66a14fb8fb
      protected Level(
          final WritableLevelData levelData,
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
-index 5f11a458c6b11a5ca047746a685269e48ea98cbe..fb942ecb18b69b89a10e1c41fe123100bb60d852 100644
+index 5f11a458c6b11a5ca047746a685269e48ea98cbe..64d9676c3724b1c2bf6ef33bab93b3fe3b1f3fc4 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
 @@ -346,6 +346,25 @@ public class ServerExplosion implements Explosion {
@@ -1997,12 +1980,14 @@ index 5f11a458c6b11a5ca047746a685269e48ea98cbe..fb942ecb18b69b89a10e1c41fe123100
                      break;
                  }
                  final BlockState iblockdata = cachedBlock.blockState;
-@@ -579,7 +619,27 @@ public class ServerExplosion implements Explosion {
+@@ -578,8 +618,28 @@ public class ServerExplosion implements Explosion {
+                 if (!entity.ignoreExplosion(this)) {
                      double dist = Math.sqrt(entity.distanceToSqr(explosionPos)) / doubleRadius; // Sakura - optimise explosions
                      if (!(dist > 1.0)) {
-                         Vec3 entityOrigin = entity instanceof PrimedTnt ? entity.position() : entity.getEyePosition();
+-                        Vec3 entityOrigin = entity instanceof PrimedTnt ? entity.position() : entity.getEyePosition();
 -                        Vec3 direction = entityOrigin.subtract(explosionPos).normalize(); // Sakura - optimise explosions
 +                        // Sakura start - configure server mechanics
++                        Vec3 entityOrigin = entity instanceof PrimedTnt && !this.mechanicsTarget.isLegacy() ? entity.position() : entity.getEyePosition();
 +                        final double dirX = entityOrigin.x - explosionPos.x;
 +                        final double dirY = entityOrigin.y - explosionPos.y;
 +                        final double dirZ = entityOrigin.z - explosionPos.z;

@@ -929,12 +929,14 @@ index 0000000000000000000000000000000000000000..87dac006e4114b9b00a9a31a16000404
 +}
 diff --git a/me/samsuik/sakura/explosion/specialised/TntExplosion.java b/me/samsuik/sakura/explosion/specialised/TntExplosion.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..730927c3b394bd1ca2d45114ed8e639cae1e5909
+index 0000000000000000000000000000000000000000..de1a0a734ef91db0f0f95e051b5e9b89bb51c00c
 --- /dev/null
 +++ b/me/samsuik/sakura/explosion/specialised/TntExplosion.java
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,57 @@
 +package me.samsuik.sakura.explosion.specialised;
 +
++import me.samsuik.sakura.entity.EntityState;
++import me.samsuik.sakura.entity.SakuraEntityController;
 +import net.minecraft.server.level.ServerLevel;
 +import net.minecraft.world.damagesource.DamageSource;
 +import net.minecraft.world.entity.EntityTypes;
@@ -982,6 +984,7 @@ index 0000000000000000000000000000000000000000..730927c3b394bd1ca2d45114ed8e639c
 +    protected EntityState nextEntityState(final SakuraEntityController controller, final PrimedTnt explodingEntity) {
 +        final PrimedTnt tempEntity = new PrimedTnt(EntityTypes.TNT, explodingEntity.level());
 +        controller.getPreTickState().apply(tempEntity);
++        tempEntity.sakura$synchroniseEntity(explodingEntity);
 +
 +        this.impactCannonEntity(tempEntity, this.center, 1, this.radius() * 2.0);
 +        return EntityState.of(tempEntity);
@@ -1158,18 +1161,25 @@ index fbeeb0c853da07f6ca2c2cc3459c391090487408..56ff7354a1acaebc03359dc6fed3a6c4
  
      private Explosion.BlockInteraction getDestroyType(final GameRule<Boolean> gameRule) {
 diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
-index d4343a52cdcb8ee46fdd8747c4e5c90153a509b9..4368c885d886e3f5915d41b94e6ef91cc5772ca0 100644
+index d4343a52cdcb8ee46fdd8747c4e5c90153a509b9..dc5e9d9aab83ec2527803b377acf8795813af7b8 100644
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
-@@ -87,6 +87,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
-     // Sakura end - configure cannon mechanics
-     // Sakura start - optimise cannon entities
-     private final me.samsuik.sakura.entity.SakuraEntityController sakuraEntityController;
-+    public boolean canExplode = true; // Sakura - optimise explosions
+@@ -128,6 +128,14 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+         return this.sakura$collide(movement);
+     }
+     // Sakura end - optimise cannon entity movement
++    // Sakura start - optimise explosions
++    public boolean canExplode = true;
++
++    public final void sakura$synchroniseEntity(final PrimedTnt otherTnt) {
++        this.pushedByFluid = otherTnt.pushedByFluid;
++        this.heightLimit = otherTnt.heightLimit;
++    }
++    // Sakura end - optimise explosions
  
-     @Override
-     public final me.samsuik.sakura.entity.SakuraEntityController getSakuraEntityController() {
-@@ -222,7 +223,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
+     public PrimedTnt(final EntityType<? extends PrimedTnt> type, final Level level) {
+         super(type, level);
+@@ -222,7 +230,7 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
      }
  
      private void explode() {
