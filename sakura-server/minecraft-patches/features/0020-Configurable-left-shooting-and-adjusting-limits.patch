@@ -5,10 +5,10 @@ Subject: [PATCH] Configurable left shooting and adjusting limits
 
 
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 4c632632e2a08456d5892abd922940aa5c248d38..4f677a363149dcd7e49a6e7f2b513fc5679e6c6b 100644
+index a887cc3a1441ca2199c79956316357c0fa2a7f7e..bb163e9bea39851a8c08016c58ea24b457e9f0b3 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -184,6 +184,47 @@ public abstract class Entity
+@@ -616,6 +616,47 @@ public abstract class Entity
          return Math.max(x, z) >= this.travelDistanceLimit;
      }
      // Sakura end - entity travel distance limits
@@ -30,7 +30,7 @@ index 4c632632e2a08456d5892abd922940aa5c248d38..4f677a363149dcd7e49a6e7f2b513fc5
 +        }
 +    }
 +
-+    private void limitAdjustMovement(final AABB currBoundingBox, final double dir, final boolean xAdjust, final List<VoxelShape> shapes) {
++    private void limitAdjustMovement(final AABB bb, final double dir, final boolean xAdjust, final List<VoxelShape> shapes) {
 +        final int adjustDistance = this.level.sakuraConfig().cannons.restrictions.maxAdjustDistance.or(-1);
 +        if (adjustDistance > 0 && Math.abs(dir) > adjustDistance) {
 +            double minX = Double.NEGATIVE_INFINITY;
@@ -38,11 +38,11 @@ index 4c632632e2a08456d5892abd922940aa5c248d38..4f677a363149dcd7e49a6e7f2b513fc5
 +            double maxX = Double.POSITIVE_INFINITY;
 +            double maxZ = Double.POSITIVE_INFINITY;
 +            if (xAdjust) { // limit x adjust
-+                minX = Math.floor(currBoundingBox.minX) - adjustDistance;
-+                maxX = Math.floor(currBoundingBox.maxX) + adjustDistance + 1;
++                minX = Math.floor(bb.minX) - adjustDistance;
++                maxX = Math.floor(bb.maxX) + adjustDistance + 1;
 +            } else {       // limit z adjust
-+                minZ = Math.floor(currBoundingBox.minZ) - adjustDistance;
-+                maxZ = Math.floor(currBoundingBox.maxZ) + adjustDistance + 1;
++                minZ = Math.floor(bb.minZ) - adjustDistance;
++                maxZ = Math.floor(bb.maxZ) + adjustDistance + 1;
 +            }
 +
 +            final VoxelShape safeSpace = Shapes.box(
@@ -54,8 +54,8 @@ index 4c632632e2a08456d5892abd922940aa5c248d38..4f677a363149dcd7e49a6e7f2b513fc5
 +    }
 +    // Sakura end - configurable left shooting and adjusting limits
  
-     // Paper start - Share random for entities to make them more random
-     public static RandomSource SHARED_RANDOM = new RandomRandomSource();
+     public Entity(final EntityType<?> type, final Level level) {
+         this.type = type;
 @@ -1786,6 +1827,7 @@ public abstract class Entity
          }
  
