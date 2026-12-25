@@ -362,10 +362,10 @@ index 0000000000000000000000000000000000000000..704031e3c502dc88689e729b8ad17fc3
 +}
 diff --git a/me/samsuik/sakura/mechanics/ExplosionBehaviour.java b/me/samsuik/sakura/mechanics/ExplosionBehaviour.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b6689f44d3e52ee266e64281fa14bcb7126c68a
+index 0000000000000000000000000000000000000000..916dbd5e23ba917f11a6746e143de2c6741857da
 --- /dev/null
 +++ b/me/samsuik/sakura/mechanics/ExplosionBehaviour.java
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,52 @@
 +package me.samsuik.sakura.mechanics;
 +
 +import me.samsuik.sakura.mechanics.legacy.LegacyExplosionBlockClipping;
@@ -379,16 +379,25 @@ index 0000000000000000000000000000000000000000..3b6689f44d3e52ee266e64281fa14bcb
 +
 +@NullMarked
 +public final class ExplosionBehaviour {
-+    private static final double LEGACY_EXPLOSION_HEIGHT = (double) 0.98f * 0.0625D;
-+
 +    public static boolean useSingleRaycast(final MinecraftMechanicsTarget mechanicsTarget) {
 +        return mechanicsTarget.isServerType(ServerType.SAKE) && mechanicsTarget.hasProperties(ServerProperties.SINGLE_RAY_CAST);
 +    }
 +
 +    public static double getY(final PrimedTnt tnt) {
-+        return tnt.mechanicsTarget().atLeast(MechanicVersion.v1_10)
-+            ? tnt.getY(0.0625)
-+            : tnt.getY() + LEGACY_EXPLOSION_HEIGHT;
++        final MinecraftMechanicsTarget mechanicsTarget = tnt.mechanicsTarget();
++        if (mechanicsTarget.isLegacy() || mechanicsTarget.isPaperOrDerivative() && mechanicsTarget.between(MechanicVersion.v1_8, MechanicVersion.v1_10)) {
++            return tnt.getY() + LegacyConstants.BUKKIT_EXPLOSION_HEIGHT;
++        }
++
++        if (mechanicsTarget.before(MechanicVersion.v1_15)) {
++            return LegacyConstants.PRE_1_15_EXPLOSION_HEIGHT;
++        }
++
++        if (mechanicsTarget.before(MechanicVersion.v1_8)) {
++            return tnt.getY();
++        }
++
++        return tnt.getY(0.0625);
 +    }
 +
 +    public static float getSeenPercentSingleRaycast(final Vec3 center, final Entity entity, final MinecraftMechanicsTarget mechanicsTarget) {
@@ -459,6 +468,18 @@ index 0000000000000000000000000000000000000000..127670bb8ddf8671acaaa221064cfbce
 +            fallingBlock.discard(EntityRemoveEvent.Cause.DESPAWN);
 +        }
 +    }
++}
+diff --git a/me/samsuik/sakura/mechanics/LegacyConstants.java b/me/samsuik/sakura/mechanics/LegacyConstants.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2df4728226c4e8f4db5862bfed31898923b8063a
+--- /dev/null
++++ b/me/samsuik/sakura/mechanics/LegacyConstants.java
+@@ -0,0 +1,6 @@
++package me.samsuik.sakura.mechanics;
++
++public final class LegacyConstants {
++    public static final float BUKKIT_EXPLOSION_HEIGHT = 0.98f / 2.0f; // Bukkit between 1.8 and 1.9.4 used the wrong explosion height
++    public static final float PRE_1_15_EXPLOSION_HEIGHT = 0.98f / 16.0f;
 +}
 diff --git a/me/samsuik/sakura/mechanics/PistonBehaviour.java b/me/samsuik/sakura/mechanics/PistonBehaviour.java
 new file mode 100644
@@ -1576,7 +1597,7 @@ index 3648fa1980c7a9027b7d9cecf1391eab80d2160e..694efbed4d28e8a7aedf57779f4a1254
          }
      }
 diff --git a/net/minecraft/world/entity/item/FallingBlockEntity.java b/net/minecraft/world/entity/item/FallingBlockEntity.java
-index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c8a499792 100644
+index b0794724559f4b99f1d2444dde2bf708bed47382..531a7ece1e8a33715e404b1474460ea3486f4d9d 100644
 --- a/net/minecraft/world/entity/item/FallingBlockEntity.java
 +++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
 @@ -83,7 +83,7 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
@@ -1588,20 +1609,22 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
      }
  
      private static boolean isFallingBlockInBounds(final Level level, final BlockPos pos) {
-@@ -121,6 +121,12 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -121,6 +121,14 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
          if (this.heightLimit == Integer.MIN_VALUE) {
              this.heightLimit = this.level().paperConfig().fixes.fallingBlockHeightNerf.or(Integer.MIN_VALUE);
          }
 +
 +        // Sakura start - configure server mechanics
 +        this.mechanicsTarget = config.mechanicsTarget;
-+        this.eyeHeight = this.mechanicsTarget.isLegacy() ? 0.49f : this.eyeHeight;
++        this.eyeHeight = this.mechanicsTarget.isLegacy()
++            ? me.samsuik.sakura.mechanics.LegacyConstants.BUKKIT_EXPLOSION_HEIGHT
++            : this.eyeHeight;
 +        this.floatingPointFix = this.floatingPointFix || this.mechanicsTarget.before(me.samsuik.sakura.mechanics.MechanicVersion.v1_17);
 +        // Sakura end - configure server mechanics
      }
      // Sakura end - configure cannon mechanics
      // Sakura start - optimise cannon entities
-@@ -180,6 +186,18 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -180,6 +188,18 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
          return this.sakura$collide(movement);
      }
      // Sakura end - optimise cannon entity movement
@@ -1620,7 +1643,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
  
      public FallingBlockEntity(final EntityType<? extends FallingBlockEntity> type, final Level level) {
          super(type, level);
-@@ -201,11 +219,22 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -201,11 +221,22 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
      }
  
      public static FallingBlockEntity fall(final Level level, final BlockPos pos, final BlockState state) {
@@ -1645,7 +1668,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
          level.addFreshEntity(entity);
          return entity;
      }
-@@ -249,7 +278,7 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -249,7 +280,7 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
  
      @Override
      public double getDefaultGravity() {
@@ -1654,7 +1677,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
      }
  
      @Override
-@@ -258,10 +287,22 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -258,10 +289,22 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
              this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
          } else {
              Block block = this.blockState.getBlock();
@@ -1678,7 +1701,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
              // Paper start - Configurable falling blocks height nerf
              if (this.heightLimit != Integer.MIN_VALUE && this.getY() > this.heightLimit) { // Sakura - configure cannon mechanics
                  if (this.dropItem && this.level() instanceof final ServerLevel serverLevel && serverLevel.getGameRules().get(GameRules.ENTITY_DROPS)) {
-@@ -272,6 +313,11 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -272,6 +315,11 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
              }
              // Paper end - Configurable falling blocks height nerf
              this.handlePortal();
@@ -1690,7 +1713,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
              if (this.level() instanceof ServerLevel serverLevel && (this.isAlive() || this.forceTickAfterTeleportToDuplicate)) {
                  BlockPos pos = this.floatingPointFix ? this.patchedBlockPosition() : this.blockPosition(); // Sakura - fix falling block floating point errors
                  boolean isConcrete = serverLevel.sakuraConfig().cannons.sand.concreteSolidifyInWater && this.blockState.getBlock() instanceof ConcretePowderBlock; // Sakura - configure concrete solidifying in water
-@@ -300,8 +346,13 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -300,8 +348,13 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
                      }
                  } else {
                      BlockState currentState = this.level().getBlockState(pos);
@@ -1706,7 +1729,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
                          if (!this.cancelDrop) {
                              boolean mayReplace = currentState.canBeReplaced(
                                  new DirectionalPlaceContext(this.level(), pos, Direction.DOWN, ItemStack.EMPTY, Direction.UP)
-@@ -376,7 +427,14 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
+@@ -376,7 +429,14 @@ public class FallingBlockEntity extends Entity implements me.samsuik.sakura.enti
                  }
              }
  
@@ -1723,7 +1746,7 @@ index b0794724559f4b99f1d2444dde2bf708bed47382..6101af8c1cc9966ee024593742deac7c
          }
      }
 diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
-index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..292ad860f8427e5e3c9f16c28658d89ebab834c9 100644
+index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..7c4f21759c68a9ca359d4ada15a611a4547bd42a 100644
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
 @@ -83,6 +83,16 @@ public class PrimedTnt extends Entity implements TraceableEntity, me.samsuik.sak
@@ -1736,7 +1759,7 @@ index 4368c885d886e3f5915d41b94e6ef91cc5772ca0..292ad860f8427e5e3c9f16c28658d89e
 +
 +        if (this.mechanicsTarget.isLegacy()) {
 +            this.setDeltaMovement(this.getDeltaMovement().multiply(0.0, 1.0, 0.0));
-+            this.eyeHeight = 0.49f;
++            this.eyeHeight = me.samsuik.sakura.mechanics.LegacyConstants.BUKKIT_EXPLOSION_HEIGHT;
 +            this.pushedByFluid = false;
 +        }
 +        // Sakura end - configure server mechanics
